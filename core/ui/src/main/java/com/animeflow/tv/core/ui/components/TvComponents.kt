@@ -43,8 +43,8 @@ import com.animeflow.tv.core.ui.focus.onTvLongPressOk
 import com.animeflow.tv.core.ui.theme.TvColors
 
 /**
- * Aspect-ratio-safe 2:3 TV poster card with 1.05x focus scale, 2.5dp accent border, soft glow,
- * subtle unfocused dim, and 500ms OK long-press support.
+ * tvOS 26 aspect-ratio-safe 2:3 poster card:
+ * 16dp corners, specular hairline border, 1.07x focus scale with crisp white ring & soft glow.
  */
 @Composable
 fun TvPosterCard(
@@ -55,13 +55,13 @@ fun TvPosterCard(
     ratingText: String? = null,
     badgeText: String? = null,
     progressFraction: Float? = null,
-    cardWidth: Dp = 172.dp,
+    cardWidth: Dp = 166.dp,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val dimAlpha by animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0.86f,
+        targetValue = if (isFocused) 1f else 0.90f,
         label = "posterDim",
     )
 
@@ -79,26 +79,26 @@ fun TvPosterCard(
     Column(modifier = interactionModifier) {
         Surface(
             onClick = onClick,
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = TvColors.SurfaceElevated,
                 focusedContainerColor = TvColors.SurfaceVariant,
             ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
             border = ClickableSurfaceDefaults.border(
                 border = Border(
-                    border = BorderStroke(1.dp, TvColors.BorderSubtle),
-                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, TvColors.GlassHairline),
+                    shape = RoundedCornerShape(16.dp),
                 ),
                 focusedBorder = Border(
-                    border = BorderStroke(2.5.dp, TvColors.FocusBorder),
-                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(2.5.dp, TvColors.FocusRing),
+                    shape = RoundedCornerShape(16.dp),
                 ),
             ),
             glow = ClickableSurfaceDefaults.glow(
                 focusedGlow = Glow(
                     elevationColor = TvColors.FocusGlow,
-                    elevation = 14.dp,
+                    elevation = 16.dp,
                 ),
             ),
             modifier = Modifier
@@ -123,36 +123,20 @@ fun TvPosterCard(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        TvColors.SurfaceVariant,
-                                        TvColors.Surface,
-                                    ),
+                                    colors = listOf(TvColors.SurfaceVariant, TvColors.Surface),
                                 ),
                             ),
                     )
                 }
-
-                // Lightweight bottom gradient scrim (no heavy RenderEffect blur)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(72.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, TvColors.ScrimDark),
-                            ),
-                        ),
-                )
 
                 if (!ratingText.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(TvColors.AmberGoldContainer)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(TvColors.GlassSurface)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
                         Text(
                             text = ratingText,
@@ -168,9 +152,9 @@ fun TvPosterCard(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(8.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(TvColors.ScrimDark)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
                         Text(
                             text = badgeText,
@@ -187,13 +171,13 @@ fun TvPosterCard(
                             .fillMaxWidth()
                             .height(4.dp)
                             .align(Alignment.BottomCenter)
-                            .background(TvColors.BorderSubtle),
+                            .background(TvColors.GlassHairline),
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
                                 .height(4.dp)
-                                .background(TvColors.Primary),
+                                .background(TvColors.FocusRing),
                         )
                     }
                 }
@@ -206,6 +190,7 @@ fun TvPosterCard(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = if (isFocused) TvColors.TextPrimary else TvColors.TextSecondary,
+            fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -224,7 +209,131 @@ fun TvPosterCard(
 }
 
 /**
- * D-pad focusable action/filter chip with crisp border and scale feedback.
+ * tvOS 26 16:9 widescreen "Up Next / Continue Watching" card.
+ */
+@Composable
+fun TvWidescreenCard(
+    title: String,
+    subtitle: String,
+    imageUrl: String?,
+    progressFraction: Float? = null,
+    badgeText: String? = null,
+    cardWidth: Dp = 280.dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val baseModifier = if (onLongClick != null) {
+        modifier
+            .width(cardWidth)
+            .onFocusChanged { isFocused = it.isFocused }
+            .onTvLongPressOk(onShortClick = onClick, onLongClick = onLongClick)
+    } else {
+        modifier
+            .width(cardWidth)
+            .onFocusChanged { isFocused = it.isFocused }
+    }
+
+    Column(modifier = baseModifier) {
+        Surface(
+            onClick = onClick,
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = TvColors.SurfaceElevated,
+                focusedContainerColor = TvColors.SurfaceVariant,
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+            border = ClickableSurfaceDefaults.border(
+                border = Border(
+                    border = BorderStroke(1.dp, TvColors.GlassHairline),
+                    shape = RoundedCornerShape(16.dp),
+                ),
+                focusedBorder = Border(
+                    border = BorderStroke(2.5.dp, TvColors.FocusRing),
+                    shape = RoundedCornerShape(16.dp),
+                ),
+            ),
+            glow = ClickableSurfaceDefaults.glow(
+                focusedGlow = Glow(elevationColor = TvColors.FocusGlow, elevation = 16.dp),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (!imageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = imageUrl,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, TvColors.ScrimDark))),
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(TvColors.GlassSurface)
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TvColors.TextPrimary,
+                        )
+                    }
+                }
+                if (progressFraction != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(TvColors.GlassHairline),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
+                                .height(4.dp)
+                                .background(TvColors.FocusRing),
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (isFocused) TvColors.TextPrimary else TvColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelMedium,
+            color = TvColors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * tvOS 26 Liquid Glass Pill:
+ * Translucent glass at rest, pure-white pill with dark ink & soft glow on focus.
  */
 @Composable
 fun TvActionChip(
@@ -238,27 +347,35 @@ fun TvActionChip(
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) TvColors.PrimaryContainer else TvColors.SurfaceElevated,
-            focusedContainerColor = TvColors.Primary,
-            contentColor = if (selected) TvColors.OnPrimaryContainer else TvColors.TextSecondary,
+            containerColor = if (selected) TvColors.GlassSelected else TvColors.GlassSurface,
+            focusedContainerColor = TvColors.FocusRing,
+            contentColor = if (selected) TvColors.TextPrimary else TvColors.TextSecondary,
             focusedContentColor = TvColors.OnPrimary,
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
         border = ClickableSurfaceDefaults.border(
             border = Border(
-                border = BorderStroke(1.dp, if (selected) TvColors.Primary else TvColors.BorderSubtle),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (selected) TvColors.Primary else TvColors.GlassSpecularBorder,
+                ),
                 shape = RoundedCornerShape(999.dp),
             ),
             focusedBorder = Border(
-                border = BorderStroke(2.dp, TvColors.TextPrimary),
+                border = BorderStroke(2.dp, TvColors.FocusRing),
                 shape = RoundedCornerShape(999.dp),
             ),
+        ),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = Glow(elevationColor = TvColors.FocusGlow, elevation = 12.dp),
         ),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
         )
     }
 }
@@ -277,7 +394,7 @@ fun TvSettingRow(
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = TvColors.Surface,
             focusedContainerColor = TvColors.SurfaceVariant,
@@ -286,16 +403,20 @@ fun TvSettingRow(
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, TvColors.GlassHairline),
+                shape = RoundedCornerShape(14.dp),
+            ),
             focusedBorder = Border(
-                border = BorderStroke(2.dp, TvColors.FocusBorder),
-                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(2.dp, TvColors.FocusRing),
+                shape = RoundedCornerShape(14.dp),
             ),
         ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 22.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -332,14 +453,14 @@ fun TvSettingRow(
 @Composable
 fun TvSkeletonCard(
     modifier: Modifier = Modifier,
-    cardWidth: Dp = 172.dp,
+    cardWidth: Dp = 166.dp,
 ) {
     Column(modifier = modifier.width(cardWidth)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(TvColors.SurfaceElevated),
         )
         Spacer(modifier = Modifier.height(10.dp))

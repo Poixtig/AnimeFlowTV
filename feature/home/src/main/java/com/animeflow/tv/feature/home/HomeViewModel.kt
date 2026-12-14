@@ -10,7 +10,7 @@ import com.animeflow.tv.core.model.BgmCalendarEntry
 import com.animeflow.tv.core.model.BgmHotEntry
 import com.animeflow.tv.core.model.BgmSubject
 import com.animeflow.tv.core.model.CollectType
-import com.animeflow.tv.core.network.AnimeFlowService
+import com.animeflow.tv.core.network.BangumiGateway
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -43,7 +43,7 @@ sealed interface HomeEffect {
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    private val service: AnimeFlowService,
+    private val gateway: BangumiGateway,
     private val playHistoryDao: PlayHistoryDao,
     private val localCollectionDao: LocalCollectionDao,
 ) : ViewModel() {
@@ -83,13 +83,13 @@ class HomeViewModel @Inject constructor(
             runCatching {
                 coroutineScope {
                     val hotDeferred = async {
-                        runCatching { service.getHotSubjects(limit = 20) }.getOrNull()
+                        runCatching { gateway.getHotSubjects(limit = 20) }.getOrNull()
                     }
                     val calendarDeferred = async {
-                        runCatching { service.getCalendar() }.getOrNull()
+                        runCatching { gateway.getCalendar() }.getOrNull()
                     }
-                    val hotList = hotDeferred.await()?.data?.data.orEmpty()
-                    val calendarMap = calendarDeferred.await()?.data.orEmpty()
+                    val hotList = hotDeferred.await()?.data.orEmpty()
+                    val calendarMap = calendarDeferred.await().orEmpty()
                     val todayKey = currentBangumiWeekdayKey()
                     val todayEntries = calendarMap[todayKey]
                         ?: calendarMap.values.firstOrNull().orEmpty()

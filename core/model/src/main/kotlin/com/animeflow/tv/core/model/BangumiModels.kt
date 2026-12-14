@@ -1,8 +1,20 @@
 package com.animeflow.tv.core.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 data class BgmImages(
@@ -15,11 +27,35 @@ data class BgmImages(
     val bestPoster: String? get() = large ?: common ?: medium ?: small ?: grid
 }
 
+object BgmRatingCountSerializer : KSerializer<Map<String, Int>> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("BgmRatingCount")
+
+    override fun deserialize(decoder: Decoder): Map<String, Int> {
+        val jsonDecoder = decoder as? JsonDecoder ?: return emptyMap()
+        return when (val element = jsonDecoder.decodeJsonElement()) {
+            is JsonObject -> element.mapNotNull { (k, v) ->
+                v.jsonPrimitive.intOrNull?.let { k to it }
+            }.toMap()
+            is JsonArray -> element.mapIndexedNotNull { index, v ->
+                v.jsonPrimitive.intOrNull?.let { (index + 1).toString() to it }
+            }.toMap()
+            else -> emptyMap()
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: Map<String, Int>) {
+        val jsonEncoder = encoder as? JsonEncoder ?: return
+        val obj = JsonObject(value.mapValues { JsonPrimitive(it.value) })
+        jsonEncoder.encodeJsonElement(obj)
+    }
+}
+
 @Serializable
 data class BgmRating(
     val rank: Int = 0,
     val total: Int = 0,
     val score: Double = 0.0,
+    @Serializable(with = BgmRatingCountSerializer::class)
     val count: Map<String, Int> = emptyMap(),
 )
 

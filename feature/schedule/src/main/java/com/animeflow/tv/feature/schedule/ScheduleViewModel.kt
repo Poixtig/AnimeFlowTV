@@ -7,7 +7,7 @@ import com.animeflow.tv.core.database.LocalCollectionEntity
 import com.animeflow.tv.core.model.BgmCalendarEntry
 import com.animeflow.tv.core.model.BgmSubject
 import com.animeflow.tv.core.model.CollectType
-import com.animeflow.tv.core.network.AnimeFlowService
+import com.animeflow.tv.core.network.BangumiGateway
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +43,7 @@ data class ScheduleUiState(
 
 @HiltViewModel
 class ScheduleViewModel @Inject constructor(
-    private val service: AnimeFlowService,
+    private val gateway: BangumiGateway,
     private val localCollectionDao: LocalCollectionDao,
 ) : ViewModel() {
 
@@ -99,9 +99,9 @@ class ScheduleViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching {
-                service.getCalendar(year = season?.year, month = season?.month)
+                gateway.getCalendar()
             }.onSuccess { resp ->
-                val map = resp.data.orEmpty()
+                val map = resp
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,

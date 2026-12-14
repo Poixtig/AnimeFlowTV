@@ -2,19 +2,24 @@ package com.animeflow.tv.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -42,17 +47,18 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.DrawerValue
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.NavigationDrawer
-import androidx.tv.material3.NavigationDrawerItem
-import androidx.tv.material3.NavigationDrawerItemDefaults
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import androidx.tv.material3.rememberDrawerState
 import com.animeflow.tv.R
 import com.animeflow.tv.core.companion.LanCompanionServer
 import com.animeflow.tv.core.companion.QrCodeGenerator
@@ -86,23 +92,17 @@ fun AnimeFlowTvShell(
     onExitApp: () -> Unit,
 ) {
     val context = LocalContext.current
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var activeDestination by remember { mutableStateOf(TvTopDestination.Home) }
     val detailStack = remember { mutableStateListOf<Int>() }
     var activePlayback by remember { mutableStateOf<ActivePlaybackRequest?>(null) }
     var showSourcesOverlay by remember { mutableStateOf(false) }
     var showDownloadsOverlay by remember { mutableStateOf(false) }
     var showCompanionQrModal by remember { mutableStateOf(false) }
-    var isDrawerFocused by remember { mutableStateOf(false) }
+    var isTopBarFocused by remember { mutableStateOf(false) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
-    val drawerFocusRequester = remember { FocusRequester() }
+    val topBarFocusRequester = remember { FocusRequester() }
     val contentFocusRequester = remember { FocusRequester() }
-
-    val railWidth by animateDpAsState(
-        targetValue = if (isDrawerFocused || drawerState.currentValue == DrawerValue.Open) 210.dp else 72.dp,
-        label = "drawerRailWidth",
-    )
 
     val openDetail: (Int) -> Unit = { subjectId ->
         showSourcesOverlay = false
@@ -144,7 +144,7 @@ fun AnimeFlowTvShell(
         when {
             showCompanionQrModal -> showCompanionQrModal = false
             detailStack.isNotEmpty() -> detailStack.removeAt(detailStack.lastIndex)
-            !isDrawerFocused -> runCatching { drawerFocusRequester.requestFocus() }
+            !isTopBarFocused -> runCatching { topBarFocusRequester.requestFocus() }
             else -> {
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressMs <= EXIT_CONFIRM_WINDOW_MS) {
@@ -176,105 +176,97 @@ fun AnimeFlowTvShell(
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        NavigationDrawer(
-            drawerState = drawerState,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TvColors.Background),
+    ) {
+        // Edge-to-edge active page content (no left rail stealing width!)
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(TvColors.Background),
-            drawerContent = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(railWidth)
-                        .background(TvColors.Surface)
-                        .padding(horizontal = 10.dp, vertical = 27.dp)
-                        .focusRequester(drawerFocusRequester)
-                        .focusRestorer()
-                        .focusGroup()
-                        .onFocusChanged { state ->
-                            isDrawerFocused = state.hasFocus
-                            drawerState.setValue(
-                                if (state.hasFocus) DrawerValue.Open else DrawerValue.Closed,
-                            )
-                        }
-                        .focusProperties {
-                            right = contentFocusRequester
-                        },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TvTopDestination.entries.forEach { destination ->
-                        val selected = destination == activeDestination
-                        NavigationDrawerItem(
-                            selected = selected,
-                            onClick = {
-                                activeDestination = destination
-                                runCatching { contentFocusRequester.requestFocus() }
-                            },
-                            leadingContent = {
-                                Icon(
-                                    imageVector = destination.icon(),
-                                    contentDescription = destination.label,
-                                )
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                contentColor = TvColors.TextSecondary,
-                                focusedContainerColor = TvColors.Primary,
-                                focusedContentColor = TvColors.OnPrimary,
-                                selectedContainerColor = TvColors.PrimaryContainer,
-                                selectedContentColor = TvColors.OnPrimaryContainer,
-                            ),
-                        ) {
-                            if (isDrawerFocused || drawerState.currentValue == DrawerValue.Open) {
-                                Text(
-                                    text = destination.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
+                .padding(top = if (activeDestination == TvTopDestination.Home) 0.dp else 74.dp)
+                .focusRequester(contentFocusRequester)
+                .focusRestorer()
+                .focusGroup()
+                .focusProperties {
+                    up = topBarFocusRequester
+                },
         ) {
-            Box(
+            when (activeDestination) {
+                TvTopDestination.Home -> HomeScreen(
+                    onOpenDetail = openDetail,
+                    onQuickPlay = launchPlayer,
+                )
+                TvTopDestination.Schedule -> ScheduleScreen(
+                    onOpenDetail = openDetail,
+                )
+                TvTopDestination.Ranking -> RankingScreen(
+                    onOpenDetail = openDetail,
+                )
+                TvTopDestination.Search -> SearchScreen(
+                    onOpenDetail = openDetail,
+                    onOpenCompanionQr = { showCompanionQrModal = true },
+                )
+                TvTopDestination.Community -> CommunityScreen(
+                    onOpenDetail = openDetail,
+                )
+                TvTopDestination.Wallpaper -> WallpaperScreen(
+                    onOpenDetail = openDetail,
+                )
+                TvTopDestination.Profile -> ProfileScreen(
+                    onOpenDetail = openDetail,
+                    onOpenDownloads = { showDownloadsOverlay = true },
+                )
+                TvTopDestination.Settings -> SettingsScreen(
+                    onOpenSources = { showSourcesOverlay = true },
+                    onOpenDownloads = { showDownloadsOverlay = true },
+                )
+            }
+        }
+
+        // tvOS 26 Floating Liquid Glass Top Tab Bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 20.dp)
+                .align(Alignment.TopCenter),
+            contentAlignment = Alignment.Center,
+        ) {
+            LazyRow(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .focusRequester(contentFocusRequester)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(TvColors.GlassSurface)
+                    .border(
+                        width = 1.dp,
+                        color = TvColors.GlassSpecularBorder,
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .focusRequester(topBarFocusRequester)
                     .focusRestorer()
                     .focusGroup()
+                    .onFocusChanged { isTopBarFocused = it.hasFocus }
                     .focusProperties {
-                        left = drawerFocusRequester
+                        down = contentFocusRequester
                     },
+                contentPadding = PaddingValues(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                when (activeDestination) {
-                    TvTopDestination.Home -> HomeScreen(
-                        onOpenDetail = openDetail,
-                        onQuickPlay = launchPlayer,
-                    )
-                    TvTopDestination.Schedule -> ScheduleScreen(
-                        onOpenDetail = openDetail,
-                    )
-                    TvTopDestination.Ranking -> RankingScreen(
-                        onOpenDetail = openDetail,
-                    )
-                    TvTopDestination.Search -> SearchScreen(
-                        onOpenDetail = openDetail,
-                        onOpenCompanionQr = { showCompanionQrModal = true },
-                    )
-                    TvTopDestination.Community -> CommunityScreen(
-                        onOpenDetail = openDetail,
-                    )
-                    TvTopDestination.Wallpaper -> WallpaperScreen(
-                        onOpenDetail = openDetail,
-                    )
-                    TvTopDestination.Profile -> ProfileScreen(
-                        onOpenDetail = openDetail,
-                        onOpenDownloads = { showDownloadsOverlay = true },
-                    )
-                    TvTopDestination.Settings -> SettingsScreen(
-                        onOpenSources = { showSourcesOverlay = true },
-                        onOpenDownloads = { showDownloadsOverlay = true },
+                items(TvTopDestination.entries, key = { it.name }) { destination ->
+                    val selected = destination == activeDestination
+                    TvGlassTabItem(
+                        label = destination.label,
+                        icon = destination.icon(),
+                        selected = selected,
+                        onClick = {
+                            if (activeDestination != destination) {
+                                activeDestination = destination
+                            } else {
+                                runCatching { contentFocusRequester.requestFocus() }
+                            }
+                        },
                     )
                 }
             }
@@ -293,8 +285,9 @@ fun AnimeFlowTvShell(
             ) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(TvColors.Surface)
+                        .border(1.dp, TvColors.GlassSpecularBorder, RoundedCornerShape(22.dp))
                         .padding(32.dp),
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -305,7 +298,7 @@ fun AnimeFlowTvShell(
                             contentDescription = "手机扫码协同二维码",
                             modifier = Modifier
                                 .size(220.dp)
-                                .clip(RoundedCornerShape(12.dp)),
+                                .clip(RoundedCornerShape(14.dp)),
                         )
                     }
                     Column(
@@ -336,6 +329,60 @@ fun AnimeFlowTvShell(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TvGlassTabItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) TvColors.GlassHairline else Color.Transparent,
+            focusedContainerColor = TvColors.FocusRing,
+            contentColor = if (selected) TvColors.TextPrimary else TvColors.TextSecondary,
+            focusedContentColor = TvColors.OnPrimary,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (selected) TvColors.GlassSpecularBorder else Color.Transparent,
+                ),
+                shape = RoundedCornerShape(999.dp),
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(1.5.dp, TvColors.FocusRing),
+                shape = RoundedCornerShape(999.dp),
+            ),
+        ),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = Glow(elevationColor = TvColors.FocusGlow, elevation = 10.dp),
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+            )
         }
     }
 }

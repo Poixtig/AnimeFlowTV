@@ -42,6 +42,22 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Named("publicBgm")
+    fun providePublicBgmOkHttpClient(): OkHttpClient =
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", "AnimeFlowTV/1.0 (https://github.com/Poixtig/AnimeFlowTV)")
+                    .header("Accept", "application/json")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+
+    @Provides
+    @Singleton
     @Named("flow")
     fun provideFlowOkHttpClient(
         credentials: AnimeFlowCredentials,
@@ -77,6 +93,46 @@ object NetworkModule {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AnimeFlowService::class.java)
+
+    @Provides
+    @Singleton
+    fun providePublicBangumiApi(
+        @Named("publicBgm") okHttpClient: OkHttpClient,
+        json: Json,
+    ): PublicBangumiApi =
+        Retrofit.Builder()
+            .baseUrl("https://api.bgm.tv/")
+            .client(okHttpClient)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(PublicBangumiApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideNextBangumiApi(
+        @Named("publicBgm") okHttpClient: OkHttpClient,
+        json: Json,
+    ): NextBangumiApi =
+        Retrofit.Builder()
+            .baseUrl(NetworkEndpoints.BGM_NEXT_BASE_URL + "/")
+            .client(okHttpClient)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(NextBangumiApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideBangumiGateway(
+        animeFlowService: AnimeFlowService,
+        publicBangumiApi: PublicBangumiApi,
+        nextBangumiApi: NextBangumiApi,
+        credentials: AnimeFlowCredentials,
+    ): BangumiGateway = BangumiGateway(
+        animeFlowService = animeFlowService,
+        publicBangumiApi = publicBangumiApi,
+        nextBangumiApi = nextBangumiApi,
+        credentials = credentials,
+    )
 
     @Provides
     @Singleton

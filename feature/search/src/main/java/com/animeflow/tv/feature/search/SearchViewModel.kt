@@ -9,7 +9,7 @@ import com.animeflow.tv.core.database.SearchHistoryDao
 import com.animeflow.tv.core.database.SearchHistoryEntity
 import com.animeflow.tv.core.model.BgmSubject
 import com.animeflow.tv.core.model.TraceMoeResult
-import com.animeflow.tv.core.network.AnimeFlowService
+import com.animeflow.tv.core.network.BangumiGateway
 import com.animeflow.tv.core.network.TraceMoeService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +42,7 @@ data class SearchUiState(
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
-    private val service: AnimeFlowService,
+    private val gateway: BangumiGateway,
     private val traceMoeService: TraceMoeService,
     private val searchHistoryDao: SearchHistoryDao,
     private val companionEventBus: CompanionEventBus,
@@ -102,11 +102,8 @@ class SearchViewModel @Inject constructor(
         viewModelScope.launch {
             searchHistoryDao.upsert(SearchHistoryEntity(keyword = keyword))
             runCatching {
-                service.searchSubjects(
-                    body = mapOf(
-                        "keyword" to JsonPrimitive(keyword),
-                        "sort" to JsonPrimitive("match"),
-                    ),
+                gateway.searchSubjects(
+                    keyword = keyword,
                     limit = 24,
                     offset = 0,
                 )
@@ -114,7 +111,7 @@ class SearchViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSearching = false,
-                        results = resp.data?.data.orEmpty(),
+                        results = resp.data,
                     )
                 }
             }.onFailure { err ->

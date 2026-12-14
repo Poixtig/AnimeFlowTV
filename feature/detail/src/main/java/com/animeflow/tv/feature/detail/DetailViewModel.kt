@@ -15,6 +15,7 @@ import com.animeflow.tv.core.model.BgmStaffPerson
 import com.animeflow.tv.core.model.BgmSubject
 import com.animeflow.tv.core.model.CollectType
 import com.animeflow.tv.core.network.AnimeFlowService
+import com.animeflow.tv.core.network.BangumiGateway
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -51,6 +52,7 @@ sealed interface DetailEffect {
 @HiltViewModel
 class DetailViewModel @Inject constructor(
     private val service: AnimeFlowService,
+    private val gateway: BangumiGateway,
     private val localCollectionDao: LocalCollectionDao,
     private val playHistoryDao: PlayHistoryDao,
 ) : ViewModel() {
@@ -69,23 +71,23 @@ class DetailViewModel @Inject constructor(
             _uiState.update { DetailUiState(subjectId = subjectId, isLoading = true) }
             runCatching {
                 coroutineScope {
-                    val subjectDef = async { service.getSubjectDetail(subjectId) }
-                    val episodesDef = async { runCatching { service.getSubjectEpisodes(subjectId) }.getOrNull() }
-                    val charsDef = async { runCatching { service.getSubjectCharacters(subjectId) }.getOrNull() }
-                    val staffDef = async { runCatching { service.getSubjectStaff(subjectId) }.getOrNull() }
-                    val commentsDef = async { runCatching { service.getSubjectComments(subjectId) }.getOrNull() }
-                    val relationsDef = async { runCatching { service.getSubjectRelations(subjectId) }.getOrNull() }
-                    val recsDef = async { runCatching { service.getSubjectRecommendations(subjectId) }.getOrNull() }
+                    val subjectDef = async { gateway.getSubjectDetail(subjectId) }
+                    val episodesDef = async { runCatching { gateway.getSubjectEpisodes(subjectId) }.getOrNull() }
+                    val charsDef = async { runCatching { gateway.getSubjectCharacters(subjectId) }.getOrNull() }
+                    val staffDef = async { runCatching { gateway.getSubjectStaff(subjectId) }.getOrNull() }
+                    val commentsDef = async { runCatching { gateway.getSubjectComments(subjectId) }.getOrNull() }
+                    val relationsDef = async { runCatching { gateway.getSubjectRelations(subjectId) }.getOrNull() }
+                    val recsDef = async { runCatching { gateway.getSubjectRecommendations(subjectId) }.getOrNull() }
                     val localColDef = async { localCollectionDao.getBySubjectId(subjectId) }
                     val historyDef = async { playHistoryDao.getBySubjectId(subjectId) }
 
-                    val subject = subjectDef.await().data
-                    val episodes = episodesDef.await()?.data?.data.orEmpty().sortedBy { it.sort }
-                    val chars = charsDef.await()?.data?.data.orEmpty()
-                    val staff = staffDef.await()?.data?.data.orEmpty()
-                    val comments = commentsDef.await()?.data?.data.orEmpty()
-                    val relations = relationsDef.await()?.data?.data.orEmpty()
-                    val recs = recsDef.await()?.data.orEmpty()
+                    val subject = subjectDef.await()
+                    val episodes = episodesDef.await()?.data.orEmpty().sortedBy { it.sort }
+                    val chars = charsDef.await()?.data.orEmpty()
+                    val staff = staffDef.await()?.data.orEmpty()
+                    val comments = commentsDef.await()?.data.orEmpty()
+                    val relations = relationsDef.await()?.data.orEmpty()
+                    val recs = recsDef.await().orEmpty()
                     val localCol = localColDef.await()
                     val history = historyDef.await()
 

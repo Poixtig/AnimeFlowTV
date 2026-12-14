@@ -3,7 +3,7 @@ package com.animeflow.tv.feature.ranking
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.animeflow.tv.core.model.BgmSubject
-import com.animeflow.tv.core.network.AnimeFlowService
+import com.animeflow.tv.core.network.BangumiGateway
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +38,7 @@ data class RankingUiState(
 
 @HiltViewModel
 class RankingViewModel @Inject constructor(
-    private val service: AnimeFlowService,
+    private val gateway: BangumiGateway,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RankingUiState())
@@ -82,15 +82,15 @@ class RankingViewModel @Inject constructor(
             val s = _uiState.value
             _uiState.update { it.copy(isLoading = true, errorMessage = null, page = 1) }
             runCatching {
-                service.getRankingSubjects(
+                gateway.getRankingSubjects(
                     sort = s.sort.apiValue,
                     page = 1,
                     year = s.selectedYear,
                     tags = s.selectedTag?.let(::listOf),
                 )
             }.onSuccess { resp ->
-                val list = resp.data?.data.orEmpty()
-                val total = resp.data?.total ?: list.size
+                val list = resp.data
+                val total = resp.total.takeIf { it > 0 } ?: list.size
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -116,15 +116,15 @@ class RankingViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingMore = true) }
             runCatching {
-                service.getRankingSubjects(
+                gateway.getRankingSubjects(
                     sort = s.sort.apiValue,
                     page = nextPage,
                     year = s.selectedYear,
                     tags = s.selectedTag?.let(::listOf),
                 )
             }.onSuccess { resp ->
-                val more = resp.data?.data.orEmpty()
-                val total = resp.data?.total ?: Int.MAX_VALUE
+                val more = resp.data
+                val total = resp.total.takeIf { it > 0 } ?: Int.MAX_VALUE
                 _uiState.update { state ->
                     val merged = (state.items + more).distinctBy { it.id }
                     state.copy(
