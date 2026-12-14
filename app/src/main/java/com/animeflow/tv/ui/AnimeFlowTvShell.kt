@@ -249,10 +249,7 @@ fun AnimeFlowTvShell(
                         .focusRequester(topBarFocusRequester)
                         .focusRestorer()
                         .focusGroup()
-                        .onFocusChanged { isTopBarFocused = it.hasFocus }
-                        .focusProperties {
-                            down = contentFocusRequester
-                        },
+                        .onFocusChanged { isTopBarFocused = it.hasFocus },
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,

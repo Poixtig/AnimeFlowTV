@@ -81,6 +81,23 @@ fun HomeScreen(
         }
     }
 
+    if (state.errorMessage != null && state.heroItems.isEmpty() && !state.isLoading) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(TvColors.Background)
+                .padding(start = 56.dp, end = 56.dp, top = 112.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            HomeErrorBanner(
+                message = state.errorMessage!!,
+                onRetry = viewModel::refresh,
+                onOpenLogsQr = onOpenLogsQr,
+            )
+        }
+        return
+    }
+
     ProvideTvGoldenZonePivot {
         LazyColumn(
             modifier = Modifier
@@ -105,14 +122,6 @@ fun HomeScreen(
                             .height(410.dp)
                             .background(TvColors.Surface),
                     )
-                } else if (state.errorMessage != null) {
-                    Box(modifier = Modifier.padding(start = 56.dp, end = 56.dp, top = 96.dp)) {
-                        HomeErrorBanner(
-                            message = state.errorMessage!!,
-                            onRetry = viewModel::refresh,
-                            onOpenLogsQr = onOpenLogsQr,
-                        )
-                    }
                 }
             }
 
@@ -508,7 +517,6 @@ private fun HomeErrorBanner(
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.focusRestorer().focusGroup(),
         ) {
             TvActionChip(
                 label = "重新加载",

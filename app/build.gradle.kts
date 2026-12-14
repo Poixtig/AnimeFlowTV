@@ -28,8 +28,8 @@ android {
         applicationId = "com.animeflow.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.0-alpha04"
+        versionCode = 5
+        versionName = "1.0.0-alpha05"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -120,6 +120,8 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.tv.material)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

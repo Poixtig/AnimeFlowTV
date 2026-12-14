@@ -204,6 +204,28 @@ class FlowSmartDns(
             .build()
     }
 
+    private val cloudflareProxiedHosts = setOf(
+        "api.bgm.tv",
+        "next.bgm.tv",
+        "bgm.tv",
+        "lain.bgm.tv",
+        "ligg.top",
+        "chii.in",
+    )
+
+    private val cloudflareFallbackIps = listOf(
+        "104.26.8.23",
+        "104.26.9.23",
+        "172.67.73.67",
+        "104.16.132.229",
+        "104.16.133.229",
+    )
+
+    private fun isCloudflareProxiedHost(hostname: String): Boolean {
+        val lower = hostname.lowercase()
+        return lower in cloudflareProxiedHosts || lower.endsWith(".bgm.tv")
+    }
+
     override fun lookup(hostname: String): List<InetAddress> {
         val fixed = fixedOverridesProvider()[hostname].orEmpty()
         if (fixed.isNotEmpty()) {
@@ -211,20 +233,48 @@ class FlowSmartDns(
                 .ifEmpty { sortIpv4First(Dns.SYSTEM.lookup(hostname)) }
         }
 
-        if (hostname.equals("ligg.top", ignoreCase = true)) {
+        val isCfHost = isCloudflareProxiedHost(hostname)
+        if (isCfHost) {
             val preferred = preferredFlowIpsProvider().filter(CloudflareIpWhitelist::isAllowed)
             if (preferred.isNotEmpty()) {
                 return preferred.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
-                    .ifEmpty { sortIpv4First(Dns.SYSTEM.lookup(hostname)) }
+                    .ifEmpty { fallbackCloudflareAddresses() }
             }
         }
 
         val now = System.currentTimeMillis()
         cache[hostname]?.takeIf { it.expiresAtMs > now }?.let { return it.addresses }
 
+        if (isCfHost) {
+            // Mainland China DNS (including AliDNS) returns poisoned Twitter IPs (e.g. 104.244.46.71)
+            // for *.bgm.tv; query Cloudflare DoH first, validate against Cloudflare IP ranges,
+            // and fall back directly to verified Cloudflare Anycast edge IPs instead of poisoned DNS.
+            val cfResolved = resolveViaDohEndpoint(
+                hostname = hostname,
+                endpointBase = "https://${NetworkEndpoints.CLOUDFLARE_DOH_HOST}/dns-query",
+                requireCloudflareWhitelist = true,
+            )
+            if (cfResolved.isNotEmpty()) {
+                com.animeflow.tv.core.model.AppLogBuffer.log(
+                    "FlowSmartDns",
+                    "$hostname -> CF DoH: ${cfResolved.joinToString { it.hostAddress.orEmpty() }}",
+                )
+                return cfResolved
+            }
+
+            val fallback = fallbackCloudflareAddresses()
+            cache[hostname] = CachedEntry(fallback, now + 120_000L)
+            com.animeflow.tv.core.model.AppLogBuffer.log(
+                "FlowSmartDns",
+                "$hostname -> CF Anycast 内置优选: ${fallback.joinToString { it.hostAddress.orEmpty() }}",
+            )
+            return fallback
+        }
+
         val aliResolved = resolveViaDohEndpoint(
             hostname = hostname,
-            endpointBase = "https://dns.alidns.com/resolve",
+            endpointBase = NetworkEndpoints.ALIDNS_DOH_ENDPOINT,
+            requireCloudflareWhitelist = false,
         )
         if (aliResolved.isNotEmpty()) {
             return aliResolved
@@ -233,6 +283,7 @@ class FlowSmartDns(
         val cfResolved = resolveViaDohEndpoint(
             hostname = hostname,
             endpointBase = "https://${NetworkEndpoints.CLOUDFLARE_DOH_HOST}/dns-query",
+            requireCloudflareWhitelist = false,
         )
         if (cfResolved.isNotEmpty()) {
             return cfResolved
@@ -241,36 +292,42 @@ class FlowSmartDns(
         return sortIpv4First(Dns.SYSTEM.lookup(hostname))
     }
 
+    private fun fallbackCloudflareAddresses(): List<InetAddress> =
+        cloudflareFallbackIps.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
+
     private fun sortIpv4First(addresses: List<InetAddress>): List<InetAddress> {
         return addresses.sortedBy { if (it is java.net.Inet4Address) 0 else 1 }
     }
 
-    private fun resolveViaDohEndpoint(hostname: String, endpointBase: String): List<InetAddress> {
+    private fun resolveViaDohEndpoint(
+        hostname: String,
+        endpointBase: String,
+        requireCloudflareWhitelist: Boolean,
+    ): List<InetAddress> {
         val results = mutableListOf<InetAddress>()
         var minTtl = 600L
-        for (type in listOf("A")) {
-            val url = "$endpointBase?name=$hostname&type=$type"
-                .toHttpUrlOrNull() ?: continue
-            val req = Request.Builder()
-                .url(url)
-                .header("Accept", "application/dns-json")
-                .build()
-            runCatching {
-                dohClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string().orEmpty()
-                    val obj = json.parseToJsonElement(body).jsonObject
-                    if (obj["Status"]?.jsonPrimitive?.intOrNull != 0) return@use
-                    val answers = obj["Answer"]?.jsonArray ?: return@use
-                    for (ans in answers) {
-                        val rec = ans.jsonObject
-                        val data = rec["data"]?.jsonPrimitive?.content ?: continue
-                        val ttl = rec["TTL"]?.jsonPrimitive?.intOrNull?.toLong()
-                        runCatching { InetAddress.getByName(data) }.getOrNull()?.let { addr ->
-                            results.add(addr)
-                            if (ttl != null && ttl in 1 until minTtl) {
-                                minTtl = ttl
-                            }
+        val url = "$endpointBase?name=$hostname&type=A".toHttpUrlOrNull() ?: return emptyList()
+        val req = Request.Builder()
+            .url(url)
+            .header("Accept", "application/dns-json")
+            .build()
+        runCatching {
+            dohClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                val obj = json.parseToJsonElement(body).jsonObject
+                if (obj["Status"]?.jsonPrimitive?.intOrNull != 0) return@use
+                val answers = obj["Answer"]?.jsonArray ?: return@use
+                for (ans in answers) {
+                    val rec = ans.jsonObject
+                    if (rec["type"]?.jsonPrimitive?.intOrNull != 1) continue
+                    val data = rec["data"]?.jsonPrimitive?.content ?: continue
+                    if (requireCloudflareWhitelist && !CloudflareIpWhitelist.isAllowed(data)) continue
+                    val ttl = rec["TTL"]?.jsonPrimitive?.intOrNull?.toLong()
+                    runCatching { InetAddress.getByName(data) }.getOrNull()?.let { addr ->
+                        results.add(addr)
+                        if (ttl != null && ttl in 1 until minTtl) {
+                            minTtl = ttl
                         }
                     }
                 }

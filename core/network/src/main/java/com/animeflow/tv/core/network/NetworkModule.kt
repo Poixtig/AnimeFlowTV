@@ -46,8 +46,8 @@ object NetworkModule {
     fun providePublicBgmOkHttpClient(dns: FlowSmartDns): OkHttpClient =
         OkHttpClient.Builder()
             .dns(dns)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .header("User-Agent", "AnimeFlowTV/1.0 (https://github.com/Poixtig/AnimeFlowTV)")
