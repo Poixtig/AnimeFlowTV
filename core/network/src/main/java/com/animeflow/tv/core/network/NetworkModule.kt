@@ -123,16 +123,23 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    fun provideBilibiliPgcFallbackClient(json: Json): BilibiliPgcFallbackClient =
+        BilibiliPgcFallbackClient(json = json)
+
+    @Provides
+    @Singleton
     fun provideBangumiGateway(
         animeFlowService: AnimeFlowService,
         publicBangumiApi: PublicBangumiApi,
         nextBangumiApi: NextBangumiApi,
         credentials: AnimeFlowCredentials,
+        bilibiliFallback: BilibiliPgcFallbackClient,
     ): BangumiGateway = BangumiGateway(
         animeFlowService = animeFlowService,
         publicBangumiApi = publicBangumiApi,
         nextBangumiApi = nextBangumiApi,
         credentials = credentials,
+        bilibiliFallback = bilibiliFallback,
     )
 
     @Provides

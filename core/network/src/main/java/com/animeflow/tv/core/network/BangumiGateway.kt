@@ -122,18 +122,30 @@ interface NextBangumiApi {
 
 /**
  * Unified resilient gateway for anime discovery, search, and detail metadata.
- * Uses [AnimeFlowService] when app credentials are configured, and automatically
- * falls back to official public Bangumi endpoints (`api.bgm.tv` & `next.bgm.tv`)
- * so the TV app works out-of-the-box with zero private keys.
+ * Priority:
+ * 1. [AnimeFlowService] when app credentials are configured
+ * 2. Official public Bangumi endpoints (`api.bgm.tv` & `next.bgm.tv`)
+ * 3. Automatic domestic China fallback ([BilibiliPgcFallbackClient]) when Bangumi is SNI-blocked
  */
 class BangumiGateway(
     private val animeFlowService: AnimeFlowService,
     private val publicBangumiApi: PublicBangumiApi,
     private val nextBangumiApi: NextBangumiApi,
     private val credentials: AnimeFlowCredentials,
+    private val bilibiliFallback: BilibiliPgcFallbackClient? = null,
 ) {
+    @Volatile
+    private var publicBgmBlockedUntilMs: Long = 0L
+
     private val hasFlowCredentials: Boolean
         get() = credentials.appId.isNotBlank() && credentials.secret.isNotBlank()
+
+    private fun isPublicBgmInCooldown(): Boolean = System.currentTimeMillis() < publicBgmBlockedUntilMs
+
+    private fun markPublicBgmBlocked(reason: Throwable) {
+        publicBgmBlockedUntilMs = System.currentTimeMillis() + 5 * 60_000L
+        AppLogBuffer.log("BangumiGateway", "公网 Bangumi 不可达，5 分钟内自动切换国内备用源", reason)
+    }
 
     suspend fun getCalendar(): Map<String, List<BgmCalendarEntry>> {
         if (hasFlowCredentials) {
@@ -142,16 +154,22 @@ class BangumiGateway(
                 .getOrNull()
             if (!flow.isNullOrEmpty()) return flow
         }
-        AppLogBuffer.log("BangumiGateway", "请求公网 api.bgm.tv/calendar")
-        val days = runCatching { publicBangumiApi.getCalendar() }
-            .onFailure { AppLogBuffer.log("BangumiGateway", "公网 /calendar 失败", it) }
-            .getOrThrow()
-        AppLogBuffer.log("BangumiGateway", "公网 /calendar 成功，返回 ${days.size} 天")
-        return days.associate { day ->
-            day.weekday.id.toString() to day.items.map { subject ->
-                BgmCalendarEntry(subject = subject, watchers = 0)
+        if (!isPublicBgmInCooldown()) {
+            AppLogBuffer.log("BangumiGateway", "请求公网 api.bgm.tv/calendar")
+            val bgmResult = runCatching { publicBangumiApi.getCalendar() }
+            val days = bgmResult.getOrNull()
+            if (days != null) {
+                AppLogBuffer.log("BangumiGateway", "公网 /calendar 成功，返回 ${days.size} 天")
+                return days.associate { day ->
+                    day.weekday.id.toString() to day.items.map { subject ->
+                        BgmCalendarEntry(subject = subject, watchers = 0)
+                    }
+                }
             }
+            bgmResult.exceptionOrNull()?.let { markPublicBgmBlocked(it) }
         }
+        val fallback = bilibiliFallback ?: error("公网 Bangumi 不可达")
+        return fallback.getCalendar()
     }
 
     suspend fun getHotSubjects(limit: Int = 20, offset: Int = 0): BgmHotPage {
@@ -161,24 +179,32 @@ class BangumiGateway(
                 .getOrNull()
             if (flow != null && flow.data.isNotEmpty()) return flow
         }
-        AppLogBuffer.log("BangumiGateway", "请求公网 next.bgm.tv/p1/trending/subjects")
-        val nextHot = runCatching { nextBangumiApi.getTrendingSubjects(limit = limit, offset = offset) }
-            .onFailure { AppLogBuffer.log("BangumiGateway", "next.bgm.tv 热门接口失败，回退 v0/subjects", it) }
-            .getOrNull()
-        if (nextHot != null && nextHot.data.isNotEmpty()) {
-            AppLogBuffer.log("BangumiGateway", "next.bgm.tv 热门成功，${nextHot.data.size} 条")
-            return nextHot
-        }
+        if (!isPublicBgmInCooldown()) {
+            AppLogBuffer.log("BangumiGateway", "请求公网 next.bgm.tv/p1/trending/subjects")
+            val nextHot = runCatching { nextBangumiApi.getTrendingSubjects(limit = limit, offset = offset) }
+                .onFailure { AppLogBuffer.log("BangumiGateway", "next.bgm.tv 热门接口失败，尝试 v0/subjects", it) }
+                .getOrNull()
+            if (nextHot != null && nextHot.data.isNotEmpty()) {
+                AppLogBuffer.log("BangumiGateway", "next.bgm.tv 热门成功，${nextHot.data.size} 条")
+                return nextHot
+            }
 
-        AppLogBuffer.log("BangumiGateway", "请求公网 api.bgm.tv/v0/subjects?sort=rank")
-        val ranked = runCatching { publicBangumiApi.getSubjects(type = 2, sort = "rank", limit = limit, offset = offset) }
-            .onFailure { AppLogBuffer.log("BangumiGateway", "公网 v0/subjects 失败", it) }
-            .getOrThrow()
-        AppLogBuffer.log("BangumiGateway", "公网 v0/subjects 成功，${ranked.data.size} 条")
-        return BgmHotPage(
-            data = ranked.data.map { BgmHotEntry(subject = it, count = 0) },
-            total = ranked.total,
-        )
+            AppLogBuffer.log("BangumiGateway", "请求公网 api.bgm.tv/v0/subjects?sort=rank")
+            val rankedResult = runCatching {
+                publicBangumiApi.getSubjects(type = 2, sort = "rank", limit = limit, offset = offset)
+            }
+            val ranked = rankedResult.getOrNull()
+            if (ranked != null) {
+                AppLogBuffer.log("BangumiGateway", "公网 v0/subjects 成功，${ranked.data.size} 条")
+                return BgmHotPage(
+                    data = ranked.data.map { BgmHotEntry(subject = it, count = 0) },
+                    total = ranked.total,
+                )
+            }
+            rankedResult.exceptionOrNull()?.let { markPublicBgmBlocked(it) }
+        }
+        val fallback = bilibiliFallback ?: error("公网 Bangumi 不可达")
+        return fallback.getHotSubjects(limit = limit, offset = offset)
     }
 
     suspend fun getRankingSubjects(
@@ -202,25 +228,37 @@ class BangumiGateway(
             }.getOrNull()
             if (flow != null && flow.data.isNotEmpty()) return flow
         }
-        val limit = 24
-        val offset = ((page - 1).coerceAtLeast(0)) * limit
-        val mappedSort = when (sort.lowercase()) {
-            "heat", "trends" -> "heat"
-            "date" -> "date"
-            else -> "rank"
+        if (!isPublicBgmInCooldown()) {
+            val limit = 24
+            val offset = ((page - 1).coerceAtLeast(0)) * limit
+            val mappedSort = when (sort.lowercase()) {
+                "heat", "trends" -> "heat"
+                "date" -> "date"
+                else -> "rank"
+            }
+            val publicRes = runCatching {
+                publicBangumiApi.getSubjects(
+                    type = 2,
+                    sort = mappedSort,
+                    cat = cat,
+                    year = year,
+                    month = month,
+                    limit = limit,
+                    offset = offset,
+                )
+            }
+            publicRes.getOrNull()?.let { return it }
+            publicRes.exceptionOrNull()?.let { markPublicBgmBlocked(it) }
         }
-        return publicBangumiApi.getSubjects(
-            type = 2,
-            sort = mappedSort,
-            cat = cat,
-            year = year,
-            month = month,
-            limit = limit,
-            offset = offset,
-        )
+        val fallback = bilibiliFallback ?: error("公网 Bangumi 不可达")
+        return fallback.getRankingSubjects(sort = sort, page = page, year = year, month = month)
     }
 
     suspend fun getSubjectDetail(subjectId: Int): BgmSubject {
+        if (BilibiliPgcFallbackClient.isBilibiliSubjectId(subjectId)) {
+            return bilibiliFallback?.getSubjectDetail(subjectId)
+                ?: error("国内备用番剧源未初始化")
+        }
         if (hasFlowCredentials) {
             val flow = runCatching { animeFlowService.getSubjectDetail(subjectId).data }.getOrNull()
             if (flow != null) return flow
@@ -229,6 +267,9 @@ class BangumiGateway(
     }
 
     suspend fun getSubjectEpisodes(subjectId: Int, limit: Int = 100, offset: Int = 0): BgmEpisodePage {
+        if (BilibiliPgcFallbackClient.isBilibiliSubjectId(subjectId)) {
+            return bilibiliFallback?.getSubjectEpisodes(subjectId) ?: BgmEpisodePage()
+        }
         if (hasFlowCredentials) {
             val flow = runCatching { animeFlowService.getSubjectEpisodes(subjectId, limit, offset).data }.getOrNull()
             if (flow != null && flow.data.isNotEmpty()) return flow
@@ -237,6 +278,9 @@ class BangumiGateway(
     }
 
     suspend fun getSubjectCharacters(subjectId: Int): BgmCharacterPage {
+        if (BilibiliPgcFallbackClient.isBilibiliSubjectId(subjectId) || isPublicBgmInCooldown()) {
+            return BgmCharacterPage()
+        }
         if (hasFlowCredentials) {
             val flow = runCatching { animeFlowService.getSubjectCharacters(subjectId).data }.getOrNull()
             if (flow != null && flow.data.isNotEmpty()) return flow
@@ -254,6 +298,9 @@ class BangumiGateway(
     }
 
     suspend fun getSubjectStaff(subjectId: Int): BgmStaffPage {
+        if (BilibiliPgcFallbackClient.isBilibiliSubjectId(subjectId) || isPublicBgmInCooldown()) {
+            return BgmStaffPage()
+        }
         if (hasFlowCredentials) {
             val flow = runCatching { animeFlowService.getSubjectStaff(subjectId).data }.getOrNull()
             if (flow != null && flow.data.isNotEmpty()) return flow
@@ -270,7 +317,7 @@ class BangumiGateway(
     }
 
     suspend fun getSubjectComments(subjectId: Int): BgmCommentPage {
-        if (hasFlowCredentials) {
+        if (hasFlowCredentials && !BilibiliPgcFallbackClient.isBilibiliSubjectId(subjectId)) {
             val flow = runCatching { animeFlowService.getSubjectComments(subjectId).data }.getOrNull()
             if (flow != null) return flow
         }
@@ -278,6 +325,9 @@ class BangumiGateway(
     }
 
     suspend fun getSubjectRelations(subjectId: Int): BgmRelationPage {
+        if (BilibiliPgcFallbackClient.isBilibiliSubjectId(subjectId) || isPublicBgmInCooldown()) {
+            return BgmRelationPage()
+        }
         if (hasFlowCredentials) {
             val flow = runCatching { animeFlowService.getSubjectRelations(subjectId).data }.getOrNull()
             if (flow != null && flow.data.isNotEmpty()) return flow
@@ -297,7 +347,7 @@ class BangumiGateway(
     }
 
     suspend fun getSubjectRecommendations(subjectId: Int): List<BgmRecommendation> {
-        if (hasFlowCredentials) {
+        if (hasFlowCredentials && !BilibiliPgcFallbackClient.isBilibiliSubjectId(subjectId)) {
             val flow = runCatching { animeFlowService.getSubjectRecommendations(subjectId).data }.getOrNull()
             if (!flow.isNullOrEmpty()) return flow
         }
@@ -315,6 +365,14 @@ class BangumiGateway(
             }.getOrNull()
             if (flow != null) return flow
         }
-        return publicBangumiApi.searchSubjects(body = body, limit = limit, offset = offset)
+        if (!isPublicBgmInCooldown()) {
+            val publicRes = runCatching {
+                publicBangumiApi.searchSubjects(body = body, limit = limit, offset = offset)
+            }
+            publicRes.getOrNull()?.let { return it }
+            publicRes.exceptionOrNull()?.let { markPublicBgmBlocked(it) }
+        }
+        val fallback = bilibiliFallback ?: error("公网 Bangumi 不可达")
+        return fallback.searchSubjects(keyword)
     }
 }
