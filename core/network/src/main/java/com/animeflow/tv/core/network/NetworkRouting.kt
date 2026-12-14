@@ -187,13 +187,16 @@ class FlowSmartDns(
             .dns(
                 object : Dns {
                     override fun lookup(hostname: String): List<InetAddress> {
-                        return if (hostname == NetworkEndpoints.CLOUDFLARE_DOH_HOST) {
-                            listOf(
+                        return when (hostname) {
+                            NetworkEndpoints.CLOUDFLARE_DOH_HOST -> listOf(
                                 InetAddress.getByName("1.1.1.1"),
                                 InetAddress.getByName("1.0.0.1"),
                             )
-                        } else {
-                            Dns.SYSTEM.lookup(hostname)
+                            "dns.alidns.com" -> listOf(
+                                InetAddress.getByName("223.5.5.5"),
+                                InetAddress.getByName("223.6.6.6"),
+                            )
+                            else -> Dns.SYSTEM.lookup(hostname)
                         }
                     }
                 },
@@ -205,33 +208,48 @@ class FlowSmartDns(
         val fixed = fixedOverridesProvider()[hostname].orEmpty()
         if (fixed.isNotEmpty()) {
             return fixed.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
-                .ifEmpty { Dns.SYSTEM.lookup(hostname) }
+                .ifEmpty { sortIpv4First(Dns.SYSTEM.lookup(hostname)) }
         }
 
         if (hostname.equals("ligg.top", ignoreCase = true)) {
             val preferred = preferredFlowIpsProvider().filter(CloudflareIpWhitelist::isAllowed)
             if (preferred.isNotEmpty()) {
                 return preferred.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
-                    .ifEmpty { Dns.SYSTEM.lookup(hostname) }
+                    .ifEmpty { sortIpv4First(Dns.SYSTEM.lookup(hostname)) }
             }
         }
 
         val now = System.currentTimeMillis()
         cache[hostname]?.takeIf { it.expiresAtMs > now }?.let { return it.addresses }
 
-        val dohResolved = resolveViaCloudflareDoh(hostname)
-        if (dohResolved.isNotEmpty()) {
-            return dohResolved
+        val aliResolved = resolveViaDohEndpoint(
+            hostname = hostname,
+            endpointBase = "https://dns.alidns.com/resolve",
+        )
+        if (aliResolved.isNotEmpty()) {
+            return aliResolved
         }
 
-        return Dns.SYSTEM.lookup(hostname)
+        val cfResolved = resolveViaDohEndpoint(
+            hostname = hostname,
+            endpointBase = "https://${NetworkEndpoints.CLOUDFLARE_DOH_HOST}/dns-query",
+        )
+        if (cfResolved.isNotEmpty()) {
+            return cfResolved
+        }
+
+        return sortIpv4First(Dns.SYSTEM.lookup(hostname))
     }
 
-    private fun resolveViaCloudflareDoh(hostname: String): List<InetAddress> {
+    private fun sortIpv4First(addresses: List<InetAddress>): List<InetAddress> {
+        return addresses.sortedBy { if (it is java.net.Inet4Address) 0 else 1 }
+    }
+
+    private fun resolveViaDohEndpoint(hostname: String, endpointBase: String): List<InetAddress> {
         val results = mutableListOf<InetAddress>()
         var minTtl = 600L
-        for (type in listOf("A", "AAAA")) {
-            val url = "https://${NetworkEndpoints.CLOUDFLARE_DOH_HOST}/dns-query?name=$hostname&type=$type"
+        for (type in listOf("A")) {
+            val url = "$endpointBase?name=$hostname&type=$type"
                 .toHttpUrlOrNull() ?: continue
             val req = Request.Builder()
                 .url(url)
@@ -258,7 +276,7 @@ class FlowSmartDns(
                 }
             }
         }
-        val distinct = results.distinct()
+        val distinct = sortIpv4First(results.distinct())
         if (distinct.isNotEmpty()) {
             val ttlSec = minTtl.coerceIn(15L, 600L)
             cache[hostname] = CachedEntry(distinct, System.currentTimeMillis() + ttlSec * 1000L)

@@ -41,6 +41,7 @@ import com.animeflow.tv.core.ui.theme.TvOverscanContainer
 fun SettingsScreen(
     onOpenSources: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenLogsQr: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -68,10 +69,11 @@ fun SettingsScreen(
                 // Left category pane
                 LazyColumn(
                     modifier = Modifier
-                        .width(240.dp)
+                        .width(248.dp)
                         .fillMaxHeight()
                         .focusRestorer()
                         .focusGroup(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(SettingsCategory.entries, key = { it.name }) { category ->
@@ -91,7 +93,7 @@ fun SettingsScreen(
                         .fillMaxHeight()
                         .focusRestorer()
                         .focusGroup(),
-                    contentPadding = PaddingValues(bottom = 28.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
@@ -297,6 +299,22 @@ fun SettingsScreen(
                         SettingsCategory.Updates -> {
                             item {
                                 TvSettingRow(
+                                    title = "扫码导出运行与崩溃日志",
+                                    subtitle = "生成局域网二维码，手机扫码即可查看、复制或下载完整日志与崩溃堆栈",
+                                    trailingText = "显示二维码 →",
+                                    onClick = onOpenLogsQr,
+                                )
+                            }
+                            item {
+                                TvSettingRow(
+                                    title = "清空历史诊断日志",
+                                    subtitle = "清除内存运行日志与本地崩溃记录",
+                                    trailingText = "清空",
+                                    onClick = { viewModel.clearDiagnosticLogs() },
+                                )
+                            }
+                            item {
+                                TvSettingRow(
                                     title = "检查应用内更新",
                                     subtitle = "当前版本：v${state.currentVersion} (Build ${state.currentVersionCode}) · 固定签名可直接覆盖安装",
                                     trailingText = if (state.isCheckingUpdate) "检查中..." else "立即检查",
@@ -320,6 +338,7 @@ fun SettingsScreen(
                                         color = TvColors.TextPrimary,
                                     )
                                     LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.focusRestorer().focusGroup(),
                                     ) {

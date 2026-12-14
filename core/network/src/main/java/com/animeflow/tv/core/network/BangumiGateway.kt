@@ -1,5 +1,6 @@
 package com.animeflow.tv.core.network
 
+import com.animeflow.tv.core.model.AppLogBuffer
 import com.animeflow.tv.core.model.BgmActor
 import com.animeflow.tv.core.model.BgmCalendarEntry
 import com.animeflow.tv.core.model.BgmCharacter
@@ -136,10 +137,16 @@ class BangumiGateway(
 
     suspend fun getCalendar(): Map<String, List<BgmCalendarEntry>> {
         if (hasFlowCredentials) {
-            val flow = runCatching { animeFlowService.getCalendar().data }.getOrNull()
+            val flow = runCatching { animeFlowService.getCalendar().data }
+                .onFailure { AppLogBuffer.log("BangumiGateway", "Flow getCalendar 失败，切换公网", it) }
+                .getOrNull()
             if (!flow.isNullOrEmpty()) return flow
         }
-        val days = publicBangumiApi.getCalendar()
+        AppLogBuffer.log("BangumiGateway", "请求公网 api.bgm.tv/calendar")
+        val days = runCatching { publicBangumiApi.getCalendar() }
+            .onFailure { AppLogBuffer.log("BangumiGateway", "公网 /calendar 失败", it) }
+            .getOrThrow()
+        AppLogBuffer.log("BangumiGateway", "公网 /calendar 成功，返回 ${days.size} 天")
         return days.associate { day ->
             day.weekday.id.toString() to day.items.map { subject ->
                 BgmCalendarEntry(subject = subject, watchers = 0)
@@ -149,13 +156,25 @@ class BangumiGateway(
 
     suspend fun getHotSubjects(limit: Int = 20, offset: Int = 0): BgmHotPage {
         if (hasFlowCredentials) {
-            val flow = runCatching { animeFlowService.getHotSubjects(limit = limit, offset = offset).data }.getOrNull()
+            val flow = runCatching { animeFlowService.getHotSubjects(limit = limit, offset = offset).data }
+                .onFailure { AppLogBuffer.log("BangumiGateway", "Flow getHotSubjects 失败，切换公网", it) }
+                .getOrNull()
             if (flow != null && flow.data.isNotEmpty()) return flow
         }
-        val nextHot = runCatching { nextBangumiApi.getTrendingSubjects(limit = limit, offset = offset) }.getOrNull()
-        if (nextHot != null && nextHot.data.isNotEmpty()) return nextHot
+        AppLogBuffer.log("BangumiGateway", "请求公网 next.bgm.tv/p1/trending/subjects")
+        val nextHot = runCatching { nextBangumiApi.getTrendingSubjects(limit = limit, offset = offset) }
+            .onFailure { AppLogBuffer.log("BangumiGateway", "next.bgm.tv 热门接口失败，回退 v0/subjects", it) }
+            .getOrNull()
+        if (nextHot != null && nextHot.data.isNotEmpty()) {
+            AppLogBuffer.log("BangumiGateway", "next.bgm.tv 热门成功，${nextHot.data.size} 条")
+            return nextHot
+        }
 
-        val ranked = publicBangumiApi.getSubjects(type = 2, sort = "rank", limit = limit, offset = offset)
+        AppLogBuffer.log("BangumiGateway", "请求公网 api.bgm.tv/v0/subjects?sort=rank")
+        val ranked = runCatching { publicBangumiApi.getSubjects(type = 2, sort = "rank", limit = limit, offset = offset) }
+            .onFailure { AppLogBuffer.log("BangumiGateway", "公网 v0/subjects 失败", it) }
+            .getOrThrow()
+        AppLogBuffer.log("BangumiGateway", "公网 v0/subjects 成功，${ranked.data.size} 条")
         return BgmHotPage(
             data = ranked.data.map { BgmHotEntry(subject = it, count = 0) },
             total = ranked.total,

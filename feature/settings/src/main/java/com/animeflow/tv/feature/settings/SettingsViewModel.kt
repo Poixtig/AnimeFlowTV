@@ -3,6 +3,7 @@ package com.animeflow.tv.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.animeflow.tv.core.database.AppSettingsSnapshot
+import com.animeflow.tv.core.model.AppLogBuffer
 import com.animeflow.tv.core.database.AppSettingsStore
 import com.animeflow.tv.core.model.FontItem
 import com.animeflow.tv.core.model.GithubRelease
@@ -122,6 +123,11 @@ class SettingsViewModel @Inject constructor(
             currentVersionCode = updateManager.getCurrentVersionCode(),
         ),
     )
+
+    fun clearDiagnosticLogs() {
+        AppLogBuffer.clear()
+        extras.value = extras.value.copy(statusMessage = "运行与崩溃日志已清空")
+    }
 
     fun selectCategory(category: SettingsCategory) {
         extras.value = extras.value.copy(selectedCategory = category, statusMessage = null)

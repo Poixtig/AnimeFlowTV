@@ -97,7 +97,7 @@ fun AnimeFlowTvShell(
     var activePlayback by remember { mutableStateOf<ActivePlaybackRequest?>(null) }
     var showSourcesOverlay by remember { mutableStateOf(false) }
     var showDownloadsOverlay by remember { mutableStateOf(false) }
-    var showCompanionQrModal by remember { mutableStateOf(false) }
+    var companionQrRoute by remember { mutableStateOf<String?>(null) }
     var isTopBarFocused by remember { mutableStateOf(false) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
@@ -142,7 +142,7 @@ fun AnimeFlowTvShell(
 
     BackHandler {
         when {
-            showCompanionQrModal -> showCompanionQrModal = false
+            companionQrRoute != null -> companionQrRoute = null
             detailStack.isNotEmpty() -> detailStack.removeAt(detailStack.lastIndex)
             !isTopBarFocused -> runCatching { topBarFocusRequester.requestFocus() }
             else -> {
@@ -185,7 +185,7 @@ fun AnimeFlowTvShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = if (activeDestination == TvTopDestination.Home) 0.dp else 74.dp)
+                .padding(top = if (activeDestination == TvTopDestination.Home) 0.dp else 82.dp)
                 .focusRequester(contentFocusRequester)
                 .focusRestorer()
                 .focusGroup()
@@ -197,6 +197,7 @@ fun AnimeFlowTvShell(
                 TvTopDestination.Home -> HomeScreen(
                     onOpenDetail = openDetail,
                     onQuickPlay = launchPlayer,
+                    onOpenLogsQr = { companionQrRoute = "/logs" },
                 )
                 TvTopDestination.Schedule -> ScheduleScreen(
                     onOpenDetail = openDetail,
@@ -206,7 +207,7 @@ fun AnimeFlowTvShell(
                 )
                 TvTopDestination.Search -> SearchScreen(
                     onOpenDetail = openDetail,
-                    onOpenCompanionQr = { showCompanionQrModal = true },
+                    onOpenCompanionQr = { companionQrRoute = "/search" },
                 )
                 TvTopDestination.Community -> CommunityScreen(
                     onOpenDetail = openDetail,
@@ -221,39 +222,41 @@ fun AnimeFlowTvShell(
                 TvTopDestination.Settings -> SettingsScreen(
                     onOpenSources = { showSourcesOverlay = true },
                     onOpenDownloads = { showDownloadsOverlay = true },
+                    onOpenLogsQr = { companionQrRoute = "/logs" },
                 )
             }
         }
 
-        // tvOS 26 Floating Liquid Glass Top Tab Bar
+        // tvOS 26 Floating Liquid Glass Top Tab Bar (overscan-safe, unclipped focus scale)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 20.dp)
+                .padding(top = 18.dp, start = 48.dp, end = 48.dp)
                 .align(Alignment.TopCenter),
             contentAlignment = Alignment.Center,
         ) {
-            LazyRow(
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(TvColors.GlassSurface)
+                    .background(TvColors.GlassSurface, RoundedCornerShape(999.dp))
                     .border(
                         width = 1.dp,
                         color = TvColors.GlassSpecularBorder,
                         shape = RoundedCornerShape(999.dp),
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .focusRequester(topBarFocusRequester)
-                    .focusRestorer()
-                    .focusGroup()
-                    .onFocusChanged { isTopBarFocused = it.hasFocus }
-                    .focusProperties {
-                        down = contentFocusRequester
-                    },
-                contentPadding = PaddingValues(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    ),
             ) {
+                LazyRow(
+                    modifier = Modifier
+                        .focusRequester(topBarFocusRequester)
+                        .focusRestorer()
+                        .focusGroup()
+                        .onFocusChanged { isTopBarFocused = it.hasFocus }
+                        .focusProperties {
+                            down = contentFocusRequester
+                        },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 items(TvTopDestination.entries, key = { it.name }) { destination ->
                     val selected = destination == activeDestination
                     TvGlassTabItem(
@@ -270,12 +273,14 @@ fun AnimeFlowTvShell(
                     )
                 }
             }
+            }
         }
 
-        if (showCompanionQrModal) {
+        companionQrRoute?.let { route ->
             val qrCloseFocusRequester = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { qrCloseFocusRequester.requestFocus() } }
-            val lanUrl = remember { "http://${LanCompanionServer.resolveLanIpv4()}:${LanCompanionServer.DEFAULT_PORT}/search" }
+            LaunchedEffect(route) { runCatching { qrCloseFocusRequester.requestFocus() } }
+            val isLogs = route == "/logs"
+            val lanUrl = remember(route) { "http://${LanCompanionServer.resolveLanIpv4()}:${LanCompanionServer.DEFAULT_PORT}$route" }
             val qrBitmap = remember(lanUrl) { QrCodeGenerator.generateImageBitmap(lanUrl, sizePx = 320) }
             Box(
                 modifier = Modifier
@@ -295,18 +300,18 @@ fun AnimeFlowTvShell(
                     if (qrBitmap != null) {
                         Image(
                             bitmap = qrBitmap,
-                            contentDescription = "手机扫码协同二维码",
+                            contentDescription = "手机扫码二维码",
                             modifier = Modifier
                                 .size(220.dp)
                                 .clip(RoundedCornerShape(14.dp)),
                         )
                     }
                     Column(
-                        modifier = Modifier.width(360.dp),
+                        modifier = Modifier.width(380.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = "手机扫码协同输入",
+                            text = if (isLogs) "手机扫码导出运行与崩溃日志" else "手机扫码协同输入 / 传图",
                             style = MaterialTheme.typography.headlineMedium,
                             color = TvColors.TextPrimary,
                         )
@@ -316,7 +321,11 @@ fun AnimeFlowTvShell(
                             color = TvColors.AmberGold,
                         )
                         Text(
-                            text = "扫码后可在手机端输入搜索词、上传 trace.moe 识番截图、发送弹幕或导入数据源规则，电视端秒级同步。",
+                            text = if (isLogs) {
+                                "请确保手机与电视处于同一 Wi-Fi / 局域网，扫码后可在手机浏览器一键复制或下载完整运行日志与崩溃堆栈。"
+                            } else {
+                                "扫码后可在手机端输入搜索词、上传 trace.moe 识番截图、发送弹幕或导入数据源规则，电视端秒级同步。"
+                            },
                             style = MaterialTheme.typography.bodyLarge,
                             color = TvColors.TextSecondary,
                         )
@@ -324,7 +333,7 @@ fun AnimeFlowTvShell(
                             label = "关闭窗口",
                             selected = true,
                             modifier = Modifier.focusRequester(qrCloseFocusRequester),
-                            onClick = { showCompanionQrModal = false },
+                            onClick = { companionQrRoute = null },
                         )
                     }
                 }

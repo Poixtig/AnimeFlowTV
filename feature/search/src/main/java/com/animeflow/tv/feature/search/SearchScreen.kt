@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,16 +26,25 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -54,6 +64,13 @@ import com.animeflow.tv.core.ui.focus.onTvLongPressOk
 import com.animeflow.tv.core.ui.theme.TvColors
 import com.animeflow.tv.core.ui.theme.TvOverscanContainer
 import java.util.Locale
+
+private val QWERTY_ROWS = listOf(
+    listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+    listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"),
+    listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"),
+    listOf("Z", "X", "C", "V", "B", "N", "M", " "),
+)
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -83,40 +100,35 @@ fun SearchScreen(
             .background(TvColors.Background),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header row: tabs + persistent companion scan-to-input card
-            Row(
+            // Aligned tab strip with safe focus padding
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRestorer()
                     .focusGroup(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SearchTab.entries.forEach { tab ->
-                        TvActionChip(
-                            label = tab.label,
-                            selected = state.activeTab == tab,
-                            onClick = { viewModel.selectTab(tab) },
-                        )
-                    }
+                items(SearchTab.entries, key = { it.name }) { tab ->
+                    TvActionChip(
+                        label = tab.label,
+                        selected = state.activeTab == tab,
+                        onClick = { viewModel.selectTab(tab) },
+                    )
                 }
-                TvActionChip(
-                    label = "手机扫码输入 / 传图",
-                    selected = false,
-                    onClick = onOpenCompanionQr,
-                )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             if (state.activeTab == SearchTab.KEYWORD) {
                 KeywordSearchPane(
                     state = state,
+                    onQueryChange = viewModel::updateQuery,
                     onKeyPress = viewModel::appendKey,
                     onBackspace = viewModel::backspace,
                     onClear = viewModel::clearQuery,
                     onSubmit = { viewModel.submitSearch() },
+                    onOpenCompanionQr = onOpenCompanionQr,
                     onPickHistory = { viewModel.submitSearch(it) },
                     onDeleteHistory = viewModel::deleteHistoryItem,
                     onOpenDetail = onOpenDetail,
@@ -137,96 +149,160 @@ fun SearchScreen(
 @Composable
 private fun KeywordSearchPane(
     state: SearchUiState,
+    onQueryChange: (String) -> Unit,
     onKeyPress: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onSubmit: () -> Unit,
+    onOpenCompanionQr: () -> Unit,
     onPickHistory: (String) -> Unit,
     onDeleteHistory: (String) -> Unit,
     onOpenDetail: (Int) -> Unit,
 ) {
+    val textFieldFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     Row(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        // Left pane: query display + TV D-pad keyboard + search history
+        // Left pane: clickable IME input + ergonomic QWERTY TV keyboard + aligned QR companion button
         Column(
             modifier = Modifier
-                .width(340.dp)
+                .width(400.dp)
                 .fillMaxHeight()
+                .padding(horizontal = 6.dp, vertical = 4.dp)
                 .focusRestorer()
                 .focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
+            // Clickable & focusable search input box (supports TV IME / voice / Bluetooth keyboard)
+            Surface(
+                onClick = {
+                    runCatching { textFieldFocusRequester.requestFocus() }
+                    keyboardController?.show()
+                },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = TvColors.GlassSurface,
+                    focusedContainerColor = TvColors.SurfaceVariant,
+                ),
+                border = ClickableSurfaceDefaults.border(
+                    border = Border(border = BorderStroke(1.dp, TvColors.GlassSpecularBorder), shape = RoundedCornerShape(14.dp)),
+                    focusedBorder = Border(border = BorderStroke(2.dp, TvColors.FocusRing), shape = RoundedCornerShape(14.dp)),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    if (state.query.isEmpty()) {
+                        Text(
+                            text = "点击呼出系统输入法 / 语音搜索...",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TvColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = state.query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(color = TvColors.TextPrimary),
+                        cursorBrush = SolidColor(TvColors.FocusRing),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            keyboardController?.hide()
+                            onSubmit()
+                        }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(textFieldFocusRequester),
+                    )
+                }
+            }
+
+            // Aligned action pills
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(TvColors.SurfaceElevated)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .focusRestorer()
+                    .focusGroup(),
             ) {
-                Text(
-                    text = state.query.ifEmpty { "遥控器输入关键词或手机扫码推送..." },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (state.query.isEmpty()) TvColors.TextMuted else TvColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                item { TvActionChip(label = "搜索", selected = true, onClick = onSubmit) }
+                item { TvActionChip(label = "退格", onClick = onBackspace) }
+                item { TvActionChip(label = "清空", onClick = onClear) }
+                item { TvActionChip(label = "手机扫码", onClick = onOpenCompanionQr) }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvActionChip(label = "搜索", selected = true, onClick = onSubmit)
-                TvActionChip(label = "退格", onClick = onBackspace)
-                TvActionChip(label = "空格", onClick = { onKeyPress(" ") })
-                TvActionChip(label = "清空", onClick = onClear)
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(6),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            // Clean 4-row QWERTY TV keyboard (no edge clipping)
+            Column(
                 modifier = Modifier
-                    .height(260.dp)
-                    .focusRestorer(),
+                    .fillMaxWidth()
+                    .background(TvColors.Surface, RoundedCornerShape(16.dp))
+                    .border(1.dp, TvColors.GlassHairline, RoundedCornerShape(16.dp))
+                    .padding(10.dp)
+                    .focusRestorer()
+                    .focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(SearchViewModel.KEYBOARD_KEYS, key = { it }) { key ->
-                    Surface(
-                        onClick = { onKeyPress(key) },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = TvColors.Surface,
-                            focusedContainerColor = TvColors.Primary,
-                            contentColor = TvColors.TextPrimary,
-                            focusedContentColor = TvColors.OnPrimary,
-                        ),
-                        border = ClickableSurfaceDefaults.border(
-                            focusedBorder = Border(border = BorderStroke(2.dp, TvColors.TextPrimary), shape = RoundedCornerShape(8.dp)),
-                        ),
+                QWERTY_ROWS.forEach { rowKeys ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(38.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(text = key, style = MaterialTheme.typography.labelLarge)
+                        rowKeys.forEach { key ->
+                            val label = if (key == " ") "␣" else key
+                            val weight = if (key == " ") 2.2f else 1f
+                            Surface(
+                                onClick = { onKeyPress(key) },
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                                colors = ClickableSurfaceDefaults.colors(
+                                    containerColor = TvColors.SurfaceElevated,
+                                    focusedContainerColor = TvColors.FocusRing,
+                                    contentColor = TvColors.TextPrimary,
+                                    focusedContentColor = TvColors.OnPrimary,
+                                ),
+                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+                                border = ClickableSurfaceDefaults.border(
+                                    focusedBorder = Border(
+                                        border = BorderStroke(1.5.dp, TvColors.FocusRing),
+                                        shape = RoundedCornerShape(8.dp),
+                                    ),
+                                ),
+                                modifier = Modifier
+                                    .weight(weight)
+                                    .height(38.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
             if (state.history.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "搜索历史（长按 OK 删除单条）",
+                    text = "搜索历史（长按 OK 删除）",
                     style = MaterialTheme.typography.labelMedium,
                     color = TvColors.TextMuted,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.focusRestorer(),
                 ) {
@@ -244,7 +320,7 @@ private fun KeywordSearchPane(
             }
         }
 
-        // Right pane: search results grid
+        // Right pane: search results grid with safe contentPadding
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = when {
@@ -255,11 +331,12 @@ private fun KeywordSearchPane(
                 style = MaterialTheme.typography.titleLarge,
                 color = TvColors.TextPrimary,
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (state.isSearching) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
@@ -277,7 +354,7 @@ private fun KeywordSearchPane(
                         columns = GridCells.Fixed(4),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 24.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .focusRestorer(),
@@ -315,10 +392,10 @@ private fun TraceMoePane(
     ) {
         Column(
             modifier = Modifier
-                .width(340.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(TvColors.Surface)
-                .padding(20.dp)
+                .width(380.dp)
+                .background(TvColors.GlassSurface, RoundedCornerShape(18.dp))
+                .border(1.dp, TvColors.GlassSpecularBorder, RoundedCornerShape(18.dp))
+                .padding(22.dp)
                 .focusRestorer()
                 .focusGroup(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -334,13 +411,15 @@ private fun TraceMoePane(
                 color = TvColors.TextSecondary,
             )
             TvActionChip(
-                label = "打开手机扫码传图",
+                label = "手机扫码传图",
                 selected = true,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = onOpenCompanionQr,
             )
             TvActionChip(
                 label = "选择电视本地 / U盘图片",
                 selected = false,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = onPickLocalImage,
             )
         }
@@ -355,7 +434,7 @@ private fun TraceMoePane(
                 style = MaterialTheme.typography.titleLarge,
                 color = TvColors.TextPrimary,
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (state.traceError != null) {
                 Text(
@@ -365,6 +444,7 @@ private fun TraceMoePane(
                 )
             } else {
                 LazyColumn(
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxSize()

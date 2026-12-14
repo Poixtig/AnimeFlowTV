@@ -81,6 +81,10 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    fun updateQuery(newQuery: String) {
+        _uiState.update { it.copy(query = newQuery) }
+    }
+
     fun appendKey(token: String) {
         _uiState.update { it.copy(query = it.query + token) }
     }

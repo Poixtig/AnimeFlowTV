@@ -65,6 +65,7 @@ import java.util.Locale
 fun HomeScreen(
     onOpenDetail: (subjectId: Int) -> Unit,
     onQuickPlay: (subjectId: Int, episodeId: Int, episodeSort: Int) -> Unit,
+    onOpenLogsQr: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,6 +110,7 @@ fun HomeScreen(
                         HomeErrorBanner(
                             message = state.errorMessage!!,
                             onRetry = viewModel::refresh,
+                            onOpenLogsQr = onOpenLogsQr,
                         )
                     }
                 }
@@ -124,7 +126,7 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 56.dp),
+                            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                             modifier = Modifier.focusRestorer(),
                         ) {
@@ -161,7 +163,7 @@ fun HomeScreen(
                         SkeletonPosterRow(modifier = Modifier.padding(horizontal = 56.dp))
                     } else {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 56.dp),
+                            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                             modifier = Modifier.focusRestorer(),
                         ) {
@@ -195,7 +197,7 @@ fun HomeScreen(
                         SkeletonPosterRow(modifier = Modifier.padding(horizontal = 56.dp))
                     } else {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 56.dp),
+                            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                             modifier = Modifier.focusRestorer(),
                         ) {
@@ -227,7 +229,7 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 56.dp),
+                            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                             modifier = Modifier.focusRestorer(),
                         ) {
@@ -483,40 +485,39 @@ private fun SkeletonPosterRow(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun HomeErrorBanner(
     message: String,
     onRetry: () -> Unit,
+    onOpenLogsQr: () -> Unit,
 ) {
-    Surface(
-        onClick = onRetry,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = TvColors.AmberGoldContainer,
-            focusedContainerColor = TvColors.SurfaceVariant,
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(border = BorderStroke(1.dp, TvColors.AmberGold), shape = RoundedCornerShape(16.dp)),
-            focusedBorder = Border(border = BorderStroke(2.5.dp, TvColors.FocusRing), shape = RoundedCornerShape(16.dp)),
-        ),
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(TvColors.GlassSurface)
+            .border(1.dp, TvColors.AmberGold, RoundedCornerShape(18.dp))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyLarge,
+            color = TvColors.AmberGold,
+        )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.focusRestorer().focusGroup(),
         ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = TvColors.AmberGold,
-                modifier = Modifier.weight(1f),
+            TvActionChip(
+                label = "重新加载",
+                selected = true,
+                onClick = onRetry,
             )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = "按确认重试",
-                style = MaterialTheme.typography.labelLarge,
-                color = TvColors.TextPrimary,
+            TvActionChip(
+                label = "扫码导出运行日志",
+                onClick = onOpenLogsQr,
             )
         }
     }

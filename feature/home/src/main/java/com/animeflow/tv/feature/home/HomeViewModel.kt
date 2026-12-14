@@ -6,6 +6,7 @@ import com.animeflow.tv.core.database.LocalCollectionDao
 import com.animeflow.tv.core.database.LocalCollectionEntity
 import com.animeflow.tv.core.database.PlayHistoryDao
 import com.animeflow.tv.core.database.PlayHistoryEntity
+import com.animeflow.tv.core.model.AppLogBuffer
 import com.animeflow.tv.core.model.BgmCalendarEntry
 import com.animeflow.tv.core.model.BgmHotEntry
 import com.animeflow.tv.core.model.BgmSubject
@@ -80,34 +81,41 @@ class HomeViewModel @Inject constructor(
     fun refresh() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            AppLogBuffer.log("HomeViewModel", "开始刷新首页数据")
             runCatching {
                 coroutineScope {
                     val hotDeferred = async {
-                        runCatching { gateway.getHotSubjects(limit = 20) }.getOrNull()
+                        runCatching { gateway.getHotSubjects(limit = 20) }
                     }
                     val calendarDeferred = async {
-                        runCatching { gateway.getCalendar() }.getOrNull()
+                        runCatching { gateway.getCalendar() }
                     }
-                    val hotList = hotDeferred.await()?.data.orEmpty()
-                    val calendarMap = calendarDeferred.await().orEmpty()
+                    val hotRes = hotDeferred.await()
+                    val calRes = calendarDeferred.await()
+                    val hotList = hotRes.getOrNull()?.data.orEmpty()
+                    val calendarMap = calRes.getOrNull().orEmpty()
                     val todayKey = currentBangumiWeekdayKey()
                     val todayEntries = calendarMap[todayKey]
                         ?: calendarMap.values.firstOrNull().orEmpty()
-                    hotList to todayEntries
+                    val firstErr = hotRes.exceptionOrNull() ?: calRes.exceptionOrNull()
+                    Triple(hotList, todayEntries, firstErr)
                 }
-            }.onSuccess { (hotList, todayEntries) ->
+            }.onSuccess { (hotList, todayEntries, firstErr) ->
                 val heroes = hotList.take(6).map { it.subject }
+                val errMsg = if (hotList.isEmpty() && todayEntries.isEmpty()) {
+                    val reason = firstErr?.let { "${it::class.java.simpleName}: ${it.message}" } ?: "未知网络错误"
+                    AppLogBuffer.log("HomeViewModel", "首页加载无数据: $reason", firstErr)
+                    "无法连接番剧服务 ($reason)"
+                } else {
+                    null
+                }
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
                         heroItems = heroes,
                         hotAnime = hotList,
                         todayCalendar = todayEntries,
-                        errorMessage = if (hotList.isEmpty() && todayEntries.isEmpty()) {
-                            "暂时无法连接到番剧服务，请检查网络或优选节点设置"
-                        } else {
-                            null
-                        },
+                        errorMessage = errMsg,
                     )
                 }
             }.onFailure { err ->

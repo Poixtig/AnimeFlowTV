@@ -28,8 +28,8 @@ android {
         applicationId = "com.animeflow.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.0-alpha03"
+        versionCode = 4
+        versionName = "1.0.0-alpha04"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")

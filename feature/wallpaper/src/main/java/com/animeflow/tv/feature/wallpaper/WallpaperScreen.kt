@@ -111,6 +111,7 @@ fun WallpaperScreen(
                     modifier = Modifier
                         .focusRestorer()
                         .focusGroup(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(WallpaperTab.entries, key = { it.name }) { tab ->
@@ -161,7 +162,7 @@ fun WallpaperScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(bottom = 28.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     modifier = Modifier

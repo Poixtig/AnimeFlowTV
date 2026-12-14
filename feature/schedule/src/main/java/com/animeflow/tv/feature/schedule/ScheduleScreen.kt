@@ -55,6 +55,7 @@ fun ScheduleScreen(
 
             // Weekday row
             LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .focusRestorer()
@@ -73,6 +74,7 @@ fun ScheduleScreen(
 
             // Season & sort filter row
             LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .focusRestorer()
@@ -116,7 +118,7 @@ fun ScheduleScreen(
                         columns = GridCells.Fixed(5),
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalArrangement = Arrangement.spacedBy(22.dp),
-                        contentPadding = PaddingValues(bottom = 28.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .focusRestorer(),

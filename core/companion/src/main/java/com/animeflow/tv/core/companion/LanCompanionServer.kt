@@ -2,16 +2,19 @@ package com.animeflow.tv.core.companion
 
 import com.animeflow.tv.core.database.SourceRuleDao
 import com.animeflow.tv.core.database.SourceRuleEntity
+import com.animeflow.tv.core.model.AppLogBuffer
 import com.animeflow.tv.core.model.CrawlConfigItem
 import com.animeflow.tv.core.model.RuleApiLevel
 import com.animeflow.tv.core.model.RuleCompatibility
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.header
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -42,6 +45,7 @@ private data class CompanionAuthPayload(val code: String = "")
  * - `/trace` -> upload anime screenshot for trace.moe
  * - `/danmaku` -> send live danmaku to TV player
  * - `/rules` -> import AnimeFlow XPath / API JSON rules directly into Room
+ * - `/logs` & `/api/logs.txt` -> view/copy/download runtime & crash logs on phone
  */
 class LanCompanionServer(
     private val eventBus: CompanionEventBus,
@@ -67,6 +71,15 @@ class LanCompanionServer(
                     get("/trace") { call.respondText(buildMobileWebHtml("trace"), ContentType.Text.Html) }
                     get("/danmaku") { call.respondText(buildMobileWebHtml("danmaku"), ContentType.Text.Html) }
                     get("/rules") { call.respondText(buildMobileWebHtml("rules"), ContentType.Text.Html) }
+                    get("/logs") { call.respondText(buildLogsWebHtml(AppLogBuffer.exportAllText()), ContentType.Text.Html) }
+
+                    get("/api/logs.txt") {
+                        call.response.header(
+                            HttpHeaders.ContentDisposition,
+                            "attachment; filename=\"AnimeFlowTV-logs.txt\"",
+                        )
+                        call.respondText(AppLogBuffer.exportAllText(), ContentType.Text.Plain)
+                    }
 
                     post("/api/search") {
                         val raw = call.receiveText()
@@ -142,7 +155,9 @@ class LanCompanionServer(
                     }
                 }
             }.start(wait = false)
+            AppLogBuffer.log("Companion", "局域网服务已启动: ${baseUrl()}")
         }.onFailure {
+            AppLogBuffer.log("Companion", "局域网服务启动失败", it)
             running.set(false)
         }
     }
@@ -176,6 +191,55 @@ class LanCompanionServer(
             }.getOrNull() ?: "127.0.0.1"
         }
 
+        private fun escapeHtml(raw: String): String =
+            raw.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+
+        private fun buildLogsWebHtml(logText: String): String = """
+            <!doctype html>
+            <html lang="zh-CN">
+            <head>
+              <meta charset="utf-8"/>
+              <meta name="viewport" content="width=device-width,initial-scale=1"/>
+              <title>AnimeFlow TV 诊断日志导出</title>
+              <style>
+                body{font-family:system-ui,-apple-system,sans-serif;background:#080A10;color:#F8FAFC;margin:0;padding:18px}
+                h1{font-size:19px;margin:0 0 12px;color:#38BDF8}
+                .actions{display:flex;gap:10px;margin-bottom:12px}
+                button,a.btn{flex:1;text-align:center;text-decoration:none;border-radius:10px;padding:12px;font-size:15px;font-weight:700;border:none;cursor:pointer}
+                button{background:#38BDF8;color:#081018}
+                a.btn{background:#1E293B;color:#F8FAFC;border:1px solid #334155}
+                pre{background:#111622;border:1px solid #263044;border-radius:12px;padding:14px;font-size:12px;line-height:1.45;overflow-x:auto;white-space:pre-wrap;word-break:break-all;max-height:72vh}
+                .status{font-size:13px;color:#F59E0B;margin-bottom:8px;min-height:18px}
+              </style>
+            </head>
+            <body>
+              <h1>AnimeFlow TV 运行与崩溃日志</h1>
+              <div class="actions">
+                <button onclick="copyLogs()">一键复制全部日志</button>
+                <a class="btn" href="/api/logs.txt" download="AnimeFlowTV-logs.txt">下载 .txt 文件</a>
+              </div>
+              <div id="st" class="status"></div>
+              <pre id="logbox">${escapeHtml(logText)}</pre>
+              <script>
+                async function copyLogs(){
+                  const txt = document.getElementById('logbox').innerText;
+                  try {
+                    await navigator.clipboard.writeText(txt);
+                    document.getElementById('st').textContent = '已复制到手机剪贴板，可直接粘贴发送！';
+                  } catch(e) {
+                    const ta = document.createElement('textarea');
+                    ta.value = txt; document.body.appendChild(ta); ta.select();
+                    document.execCommand('copy'); document.body.removeChild(ta);
+                    document.getElementById('st').textContent = '已复制到手机剪贴板！';
+                  }
+                }
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+
         private fun buildMobileWebHtml(defaultTab: String): String = """
             <!doctype html>
             <html lang="zh-CN">
@@ -188,13 +252,17 @@ class LanCompanionServer(
                 .card{background:#161B26;border:1px solid #262E3F;border-radius:14px;padding:18px;margin-bottom:16px}
                 h1{font-size:20px;margin:0 0 12px;color:#38BDF8}
                 h2{font-size:16px;margin:0 0 10px}
-                input,textarea,button{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #334155;padding:12px;font-size:15px;margin-bottom:10px;background:#0F141F;color:#F8FAFC}
+                input,textarea,button,a.btn{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #334155;padding:12px;font-size:15px;margin-bottom:10px;background:#0F141F;color:#F8FAFC;display:block;text-align:center;text-decoration:none}
                 button{background:#38BDF8;color:#081018;font-weight:700;border:none;cursor:pointer}
                 .status{font-size:13px;color:#F59E0B;min-height:18px}
               </style>
             </head>
             <body>
               <h1>AnimeFlow TV 局域网协同 (${defaultTab})</h1>
+              <div class="card">
+                <h2>诊断与崩溃日志导出</h2>
+                <a class="btn" href="/logs">查看 / 复制 / 下载运行与崩溃日志</a>
+              </div>
               <div class="card">
                 <h2>推送搜索关键词</h2>
                 <input id="kw" placeholder="输入番剧名称..."/>

@@ -78,8 +78,7 @@ fun ProfileScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(TvColors.Surface)
+                        .background(TvColors.Surface, RoundedCornerShape(16.dp))
                         .padding(horizontal = 24.dp, vertical = 18.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,

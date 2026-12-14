@@ -87,6 +87,7 @@ fun RankingScreen(
 
             // Sort + Year filters
             LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .focusRestorer()
@@ -112,6 +113,7 @@ fun RankingScreen(
 
             // Tag filters
             LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .focusRestorer()
@@ -148,7 +150,7 @@ fun RankingScreen(
                             columns = GridCells.Fixed(5),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             verticalArrangement = Arrangement.spacedBy(22.dp),
-                            contentPadding = PaddingValues(bottom = 28.dp),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRestorer(),
@@ -173,7 +175,7 @@ fun RankingScreen(
                     } else {
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(bottom = 28.dp),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRestorer(),
