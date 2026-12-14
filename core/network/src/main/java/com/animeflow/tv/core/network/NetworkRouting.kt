@@ -24,7 +24,13 @@ object NetworkEndpoints {
     const val PLUGIN_REPO_BASE = "https://raw.githubusercontent.com/openAnimeFlow/animeFlow-assets/main/plugins"
     const val FONT_REPO_BASE = "https://raw.githubusercontent.com/openAnimeFlow/animeFlow-assets/main/fonts-repo"
     const val FACE_MODEL_CATALOG_URL = "https://raw.githubusercontent.com/openAnimeFlow/animeFlow-assets/main/models/catalog.json"
+    const val GITHUB_RELEASES_API = "https://api.github.com/repos/Poixtig/AnimeFlowTV/releases?per_page=10"
+    const val GITHUB_RELEASES_ATOM = "https://github.com/Poixtig/AnimeFlowTV/releases.atom"
+    const val GITHUB_REPO_RELEASES_BASE = "https://github.com/Poixtig/AnimeFlowTV/releases/download"
     const val GH_PROXY_HOST = "gh-proxy.org"
+    const val GH_PROXY_COM_HOST = "gh-proxy.com"
+    const val GH_FAST_HOST = "ghfast.top"
+    const val GH_PROXY_NET_HOST = "ghproxy.net"
     const val CLOUDFLARE_DOH_HOST = "cloudflare-dns.com"
     const val ALIDNS_DOH_ENDPOINT = "https://dns.alidns.com/resolve"
     const val BGM_IMAGE_HOST = "lain.bgm.tv"
@@ -32,12 +38,20 @@ object NetworkEndpoints {
 }
 
 enum class RulesMirror(val label: String) {
-    GhProxy("GH-Proxy 镜像"),
+    GhProxy("GH-Proxy (.org)"),
+    GhProxyCom("GH-Proxy (.com)"),
+    GhFast("GHFast 镜像"),
+    GhProxyNet("GHProxy (.net)"),
+    KkGithub("KKGitHub 镜像"),
     JsDelivr("jsDelivr CDN"),
     Direct("GitHub 直连");
 
     fun resolveUrl(originalUrl: String): String = when (this) {
         GhProxy -> "https://${NetworkEndpoints.GH_PROXY_HOST}/$originalUrl"
+        GhProxyCom -> "https://${NetworkEndpoints.GH_PROXY_COM_HOST}/$originalUrl"
+        GhFast -> "https://${NetworkEndpoints.GH_FAST_HOST}/$originalUrl"
+        GhProxyNet -> "https://${NetworkEndpoints.GH_PROXY_NET_HOST}/$originalUrl"
+        KkGithub -> toKkGithubUrl(originalUrl)
         JsDelivr -> toJsDelivrUrl(originalUrl)
         Direct -> originalUrl
     }
@@ -46,11 +60,33 @@ enum class RulesMirror(val label: String) {
         fun fromName(name: String?): RulesMirror =
             entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: GhProxy
 
+        fun orderedReleaseMirrors(preferred: RulesMirror): List<RulesMirror> {
+            val baseOrder = listOf(GhProxy, GhProxyCom, GhFast, GhProxyNet, KkGithub, Direct)
+            val start = if (preferred == JsDelivr) GhProxy else preferred
+            return (listOf(start) + baseOrder).distinct()
+        }
+
+        fun toKkGithubUrl(url: String): String {
+            return when {
+                url.startsWith("https://raw.githubusercontent.com/") ->
+                    url.replaceFirst("https://raw.githubusercontent.com/", "https://raw.kkgithub.com/")
+                url.startsWith("https://api.github.com/") ->
+                    url.replaceFirst("https://api.github.com/", "https://api.kkgithub.com/")
+                url.startsWith("https://github.com/") ->
+                    url.replaceFirst("https://github.com/", "https://kkgithub.com/")
+                else -> url
+            }
+        }
+
         fun toJsDelivrUrl(url: String): String {
             val uri = runCatching { URI(url) }.getOrNull() ?: return url
             val segments = uri.path.trim('/').split('/').filter { it.isNotEmpty() }
             if (uri.host != "raw.githubusercontent.com" || segments.size < 4) {
-                return url
+                return if (uri.host == "github.com" || uri.host == "api.github.com") {
+                    "https://${NetworkEndpoints.GH_PROXY_HOST}/$url"
+                } else {
+                    url
+                }
             }
             val owner = segments[0]
             val repo = segments[1]

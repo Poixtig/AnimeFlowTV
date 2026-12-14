@@ -1,6 +1,7 @@
 package com.animeflow.tv.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -27,6 +29,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.animeflow.tv.core.network.DownloadProgress
+import com.animeflow.tv.core.network.RulesMirror
 import com.animeflow.tv.core.ui.components.TvActionChip
 import com.animeflow.tv.core.ui.components.TvSettingRow
 import com.animeflow.tv.core.ui.theme.TvColors
@@ -232,7 +236,7 @@ fun SettingsScreen(
                             item {
                                 TvSettingRow(
                                     title = "规则与资源加速镜像",
-                                    subtitle = "用于官方插件库、字体库、AI 模型与更新包下载",
+                                    subtitle = "支持 GH-Proxy (.org/.com)、GHFast、GHProxy.net、KKGitHub、jsDelivr 与直连",
                                     trailingText = settings.rulesMirror.label,
                                     onClick = { viewModel.cycleRulesMirror() },
                                 )
@@ -294,40 +298,98 @@ fun SettingsScreen(
                             item {
                                 TvSettingRow(
                                     title = "检查应用内更新",
-                                    subtitle = "查询 /api/v1/releases/latest 获取最新版本与更新日志",
+                                    subtitle = "当前版本：v${state.currentVersion} (Build ${state.currentVersionCode}) · 固定签名可直接覆盖安装",
                                     trailingText = if (state.isCheckingUpdate) "检查中..." else "立即检查",
                                     onClick = { viewModel.checkAppUpdate() },
                                 )
                             }
+
+                            item {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(TvColors.GlassSurface)
+                                        .border(1.dp, TvColors.GlassHairline, RoundedCornerShape(16.dp))
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = "国内更新与下载镜像（失败时自动依次回退）",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TvColors.TextPrimary,
+                                    )
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.focusRestorer().focusGroup(),
+                                    ) {
+                                        items(RulesMirror.entries, key = { it.name }) { mirror ->
+                                            TvActionChip(
+                                                label = mirror.label,
+                                                selected = settings.rulesMirror == mirror,
+                                                onClick = { viewModel.selectRulesMirror(mirror) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             state.latestRelease?.let { release ->
                                 item {
+                                    val progress = state.downloadProgress
+                                    val apkAsset = release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+                                    val actionLabel = when {
+                                        progress is DownloadProgress.Downloading -> "下载中 ${progress.percent}%"
+                                        state.downloadedApkFile?.exists() == true -> "立即安装 (${release.tagName})"
+                                        state.hasUpdateAvailable -> "下载并安装 ${release.tagName}"
+                                        else -> "重新下载 ${release.tagName}"
+                                    }
+                                    val actionSubtitle = when (progress) {
+                                        is DownloadProgress.Downloading ->
+                                            "正在通过 ${progress.mirror.label} 下载：${formatMb(progress.bytesRead)} / ${formatMb(progress.totalBytes)}"
+                                        is DownloadProgress.Ready ->
+                                            "安装包已就绪（${progress.mirror.label}），按确认键拉起系统安装"
+                                        is DownloadProgress.Error ->
+                                            "上次下载失败：${progress.message}，按确认键重试"
+                                        DownloadProgress.Idle ->
+                                            if (apkAsset != null && apkAsset.size > 0L) {
+                                                "安装包：${apkAsset.name} (${formatMb(apkAsset.size)}) · 镜像：${settings.rulesMirror.label}"
+                                            } else {
+                                                "安装包：AnimeFlowTV.apk · 镜像：${settings.rulesMirror.label}"
+                                            }
+                                    }
+
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(TvColors.Surface)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(TvColors.GlassSurface)
+                                            .border(1.dp, TvColors.GlassSpecularBorder, RoundedCornerShape(16.dp))
                                             .padding(20.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Text(
-                                            text = "最新版本：${release.name.ifBlank { release.tagName }}",
+                                            text = if (state.hasUpdateAvailable) {
+                                                "发现新版本：${release.name.ifBlank { release.tagName }}"
+                                            } else {
+                                                "当前已是最新版本：${release.tagName}"
+                                            },
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = TvColors.AmberGold,
+                                            color = if (state.hasUpdateAvailable) TvColors.AmberGold else TvColors.Primary,
                                         )
                                         if (release.body.isNotBlank()) {
                                             Text(
-                                                text = release.body.take(400),
+                                                text = release.body.take(450),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = TvColors.TextSecondary,
                                             )
                                         }
-                                        release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }?.let { apk ->
-                                            Text(
-                                                text = "加速下载地址：${settings.rulesMirror.resolveUrl(apk.browserDownloadUrl)}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = TvColors.Primary,
-                                            )
-                                        }
+                                        TvSettingRow(
+                                            title = actionLabel,
+                                            subtitle = actionSubtitle,
+                                            trailingText = if (progress is DownloadProgress.Downloading) "${progress.percent}%" else "执行 →",
+                                            onClick = { viewModel.downloadAndInstallUpdate() },
+                                        )
                                     }
                                 }
                             }
@@ -337,6 +399,11 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private fun formatMb(bytes: Long): String {
+    if (bytes <= 0L) return "未知大小"
+    return String.format("%.1f MB", bytes / (1024f * 1024f))
 }
 
 private fun boolLabel(enabled: Boolean): String = if (enabled) "已开启" else "已关闭"

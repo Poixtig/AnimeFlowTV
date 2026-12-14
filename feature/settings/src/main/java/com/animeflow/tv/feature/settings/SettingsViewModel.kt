@@ -6,11 +6,13 @@ import com.animeflow.tv.core.database.AppSettingsSnapshot
 import com.animeflow.tv.core.database.AppSettingsStore
 import com.animeflow.tv.core.model.FontItem
 import com.animeflow.tv.core.model.GithubRelease
-import com.animeflow.tv.core.network.AnimeFlowService
+import com.animeflow.tv.core.network.AppUpdateManager
+import com.animeflow.tv.core.network.DownloadProgress
 import com.animeflow.tv.core.network.NetworkEndpoints
 import com.animeflow.tv.core.network.RulesMirror
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +24,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Named
 
@@ -31,15 +34,21 @@ enum class SettingsCategory(val label: String, val description: String) {
     SourcesAndStorage("数据源与缓存", "插件规则库、排序管理与离线下载"),
     Network("网络与镜像", "规则/资源镜像源、优选 IP、ECH 路由"),
     DisplayAndFonts("画面与字体", "TV 安全边距 Overscan 与官方字体目录"),
-    Updates("更新与关于", "检查 GitHub 最新版本与镜像加速"),
+    Updates("更新与关于", "应用内检查更新、国内多镜像加速与一键安装"),
 }
 
 data class SettingsExtrasState(
     val selectedCategory: SettingsCategory = SettingsCategory.Playback,
     val fonts: List<FontItem> = emptyList(),
     val isLoadingFonts: Boolean = false,
+    val currentVersion: String = "",
+    val currentVersionCode: Long = 0L,
     val latestRelease: GithubRelease? = null,
+    val hasUpdateAvailable: Boolean = false,
+    val checkedViaMirror: RulesMirror? = null,
     val isCheckingUpdate: Boolean = false,
+    val downloadProgress: DownloadProgress = DownloadProgress.Idle,
+    val downloadedApkFile: File? = null,
     val statusMessage: String? = null,
 )
 
@@ -48,8 +57,14 @@ data class SettingsUiState(
     val selectedCategory: SettingsCategory = SettingsCategory.Playback,
     val fonts: List<FontItem> = emptyList(),
     val isLoadingFonts: Boolean = false,
+    val currentVersion: String = "",
+    val currentVersionCode: Long = 0L,
     val latestRelease: GithubRelease? = null,
+    val hasUpdateAvailable: Boolean = false,
+    val checkedViaMirror: RulesMirror? = null,
     val isCheckingUpdate: Boolean = false,
+    val downloadProgress: DownloadProgress = DownloadProgress.Idle,
+    val downloadedApkFile: File? = null,
     val statusMessage: String? = null,
 )
 
@@ -66,12 +81,19 @@ private val OVERSCAN_V_OPTIONS = listOf(16, 20, 27, 36)
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsStore: AppSettingsStore,
-    private val api: AnimeFlowService,
+    private val updateManager: AppUpdateManager,
     @Named("refresh") private val httpClient: OkHttpClient,
     private val json: Json,
 ) : ViewModel() {
 
-    private val extras = MutableStateFlow(SettingsExtrasState())
+    private val extras = MutableStateFlow(
+        SettingsExtrasState(
+            currentVersion = updateManager.getCurrentVersionName(),
+            currentVersionCode = updateManager.getCurrentVersionCode(),
+        ),
+    )
+
+    private var downloadJob: Job? = null
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsStore.settings,
@@ -82,14 +104,23 @@ class SettingsViewModel @Inject constructor(
             selectedCategory = extra.selectedCategory,
             fonts = extra.fonts,
             isLoadingFonts = extra.isLoadingFonts,
+            currentVersion = extra.currentVersion,
+            currentVersionCode = extra.currentVersionCode,
             latestRelease = extra.latestRelease,
+            hasUpdateAvailable = extra.hasUpdateAvailable,
+            checkedViaMirror = extra.checkedViaMirror,
             isCheckingUpdate = extra.isCheckingUpdate,
+            downloadProgress = extra.downloadProgress,
+            downloadedApkFile = extra.downloadedApkFile,
             statusMessage = extra.statusMessage,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = SettingsUiState(),
+        initialValue = SettingsUiState(
+            currentVersion = updateManager.getCurrentVersionName(),
+            currentVersionCode = updateManager.getCurrentVersionCode(),
+        ),
     )
 
     fun selectCategory(category: SettingsCategory) {
@@ -163,6 +194,10 @@ class SettingsViewModel @Inject constructor(
         prefs[AppSettingsStore.KEY_RULES_MIRROR] = next.name
     }
 
+    fun selectRulesMirror(mirror: RulesMirror) = updateSetting { prefs ->
+        prefs[AppSettingsStore.KEY_RULES_MIRROR] = mirror.name
+    }
+
     fun togglePreferredFlowIp() = updateSetting { prefs ->
         prefs[AppSettingsStore.KEY_PREFERRED_IP_ENABLED] = !uiState.value.settings.preferredFlowIpEnabled
     }
@@ -205,17 +240,83 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun checkAppUpdate() {
+        if (extras.value.isCheckingUpdate) return
         viewModelScope.launch {
-            extras.value = extras.value.copy(isCheckingUpdate = true, statusMessage = "正在检查最新版本...")
-            val release = runCatching { api.getLatestRelease().data }.getOrNull()
+            val preferred = uiState.value.settings.rulesMirror
             extras.value = extras.value.copy(
-                latestRelease = release,
-                isCheckingUpdate = false,
-                statusMessage = if (release != null) {
-                    "最新版本：${release.tagName}（镜像源：${uiState.value.settings.rulesMirror.label}）"
-                } else {
-                    "检查更新失败，请稍后重试"
+                isCheckingUpdate = true,
+                statusMessage = "正在通过 ${preferred.label} 检查更新...",
+            )
+            val result = updateManager.checkLatestRelease(preferred)
+            result.fold(
+                onSuccess = { checked ->
+                    extras.value = extras.value.copy(
+                        latestRelease = checked.release,
+                        hasUpdateAvailable = checked.hasUpdate,
+                        checkedViaMirror = checked.usedMirror,
+                        isCheckingUpdate = false,
+                        statusMessage = if (checked.hasUpdate) {
+                            "发现新版本 ${checked.release.tagName}（来源：${checked.usedMirror.label}）"
+                        } else {
+                            "当前已是最新版本 v${checked.currentVersion}（已校验：${checked.usedMirror.label}）"
+                        },
+                    )
                 },
+                onFailure = { err ->
+                    extras.value = extras.value.copy(
+                        isCheckingUpdate = false,
+                        statusMessage = "检查更新失败：${err.message ?: "请检查网络或切换镜像"}",
+                    )
+                },
+            )
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val release = extras.value.latestRelease ?: return
+        if (extras.value.downloadProgress is DownloadProgress.Downloading) return
+
+        val readyFile = extras.value.downloadedApkFile
+        if (readyFile != null && readyFile.exists()) {
+            triggerInstall(readyFile)
+            return
+        }
+
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
+            val preferred = uiState.value.settings.rulesMirror
+            updateManager.downloadApk(release, preferred).collect { progress ->
+                when (progress) {
+                    DownloadProgress.Idle -> Unit
+                    is DownloadProgress.Downloading -> {
+                        extras.value = extras.value.copy(
+                            downloadProgress = progress,
+                            statusMessage = "正在通过 ${progress.mirror.label} 下载安装包：${progress.percent}%",
+                        )
+                    }
+                    is DownloadProgress.Ready -> {
+                        extras.value = extras.value.copy(
+                            downloadProgress = progress,
+                            downloadedApkFile = progress.file,
+                            statusMessage = "下载完成（${progress.mirror.label}），正在拉起系统安装器...",
+                        )
+                        triggerInstall(progress.file)
+                    }
+                    is DownloadProgress.Error -> {
+                        extras.value = extras.value.copy(
+                            downloadProgress = progress,
+                            statusMessage = "下载失败：${progress.message}",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun triggerInstall(file: File) {
+        updateManager.installApk(file).onFailure { err ->
+            extras.value = extras.value.copy(
+                statusMessage = err.message ?: "无法拉起系统安装器",
             )
         }
     }

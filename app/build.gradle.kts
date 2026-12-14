@@ -28,8 +28,8 @@ android {
         applicationId = "com.animeflow.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-alpha01"
+        versionCode = 3
+        versionName = "1.0.0-alpha03"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -37,12 +37,24 @@ android {
 
         buildConfigField("String", "ANIME_FLOW_APP_ID", "\"${resolveSecret("ANIME_FLOW_APP_ID")}\"")
         buildConfigField("String", "ANIME_FLOW_SECRET", "\"${resolveSecret("ANIME_FLOW_SECRET")}\"")
+        buildConfigField("String", "GITHUB_REPO", "\"Poixtig/AnimeFlowTV\"")
+        buildConfigField("String", "FIXED_APK_ASSET_NAME", "\"AnimeFlowTV.apk\"")
+    }
+
+    signingConfigs {
+        create("fixed") {
+            storeFile = file(System.getenv("ANIMEFLOW_KEYSTORE_PATH") ?: "animeflow-tv-fixed.jks")
+            storePassword = System.getenv("ANIMEFLOW_KEYSTORE_PASSWORD") ?: "animeflowtv2026"
+            keyAlias = System.getenv("ANIMEFLOW_KEY_ALIAS") ?: "animeflowtv"
+            keyPassword = System.getenv("ANIMEFLOW_KEY_PASSWORD") ?: "animeflowtv2026"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("fixed")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -50,6 +62,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
 
